@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, user-scalable=no">
+  <title>寶貝記帳</title>
+  <meta name="description" content="可愛又好用的記帳小幫手">
+  <meta name="theme-color" content="#FFF4F8">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="寶貝記帳">
+  <meta name="format-detection" content="telephone=no">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@chinese-fonts/yozai@3.0.0/dist/Yozai-Bold/result.css" data-font="yozai">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Huninn&display=swap">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="app">
+    <main id="view" class="view"></main>
+    <nav class="tabbar" id="tabbar">
+      <button class="tab" data-act="tab" data-tab="home"><span class="ti">🏠</span><span>首頁</span></button>
+      <button class="tab" data-act="tab" data-tab="cal"><span class="ti">📅</span><span>明細</span></button>
+      <button class="tab-add" data-act="add" aria-label="記一筆"><span>＋</span></button>
+      <button class="tab" data-act="tab" data-tab="stats"><span class="ti">📊</span><span>統計</span></button>
+      <button class="tab" data-act="tab" data-tab="plan"><span class="ti">📝</span><span>計畫</span></button>
+    </nav>
+  </div>
+  <div id="layer"></div>
+  <div id="toast" class="toast"></div>
+  <script src="app.js"></script>
+</body>
+</html>

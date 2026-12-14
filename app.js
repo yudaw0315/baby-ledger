@@ -1,0 +1,1192 @@
+'use strict';
+/* =========================================================
+   寶貝記帳 — 可愛記帳小幫手（iPhone 主畫面網頁 App）
+   資料只存在這支手機（localStorage），可匯出備份
+   ========================================================= */
+const KEY = 'babyLedger.v1';
+const VERSION = '1.0.0';
+
+/* ---------------- 小工具 ---------------- */
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const pad = n => String(n).padStart(2, '0');
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const fmt = n => Math.round(n).toLocaleString('zh-TW');
+const money = n => (n < 0 ? '-' : '') + '$' + fmt(Math.abs(n));
+const dstr = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const todayStr = () => dstr(new Date());
+const curYm = () => todayStr().slice(0, 7);
+const parseD = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
+const addDays = (s, k) => { const d = parseD(s); d.setDate(d.getDate() + k); return dstr(d); };
+const ymAdd = (ym, k) => { let [y, m] = ym.split('-').map(Number); m += k; while (m > 12) { m -= 12; y++; } while (m < 1) { m += 12; y--; } return `${y}-${pad(m)}`; };
+const dim = ym => { const [y, m] = ym.split('-').map(Number); return new Date(y, m, 0).getDate(); };
+const ymLabel = ym => { const [y, m] = ym.split('-').map(Number); return `${y}年${m}月`; };
+const mLabel = ym => `${+ym.slice(5)}月`;
+const WD = ['日', '一', '二', '三', '四', '五', '六'];
+const dayLabel = s => { const d = parseD(s); return `${d.getMonth() + 1}月${d.getDate()}日（${WD[d.getDay()]}）`; };
+const dayShort = s => { const d = parseD(s); return `${d.getMonth() + 1}/${d.getDate()}`; };
+const daysBetween = (a, b) => Math.round((parseD(b) - parseD(a)) / 86400000);
+const sum = arr => arr.reduce((a, r) => a + r.amount, 0);
+const isIOS = () => /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const isStandalone = () => navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+const compact = n => n >= 10000 ? (n / 10000).toFixed(n >= 100000 ? 0 : 1).replace(/\.0$/, '') + '萬' : fmt(n);
+
+/* ---------------- 預設資料 ---------------- */
+const DEFAULT_CATS = {
+  expense: [
+    { id: 'food', name: '伙食', emoji: '🍱', color: '#FFB677' },
+    { id: 'drink', name: '飲料點心', emoji: '🧋', color: '#E3B48A' },
+    { id: 'beauty', name: '變美', emoji: '💄', color: '#FF8FB8' },
+    { id: 'clothes', name: '服飾', emoji: '👗', color: '#C9A0FF' },
+    { id: 'daily', name: '生活必需品', emoji: '🧻', color: '#7FD3C4' },
+    { id: 'transport', name: '車馬費', emoji: '🚌', color: '#7DB8FF' },
+    { id: 'home', name: '居住水電', emoji: '🏠', color: '#A3CF7E' },
+    { id: 'phone', name: '電話網路', emoji: '📱', color: '#8EC5FC' },
+    { id: 'fun', name: '娛樂', emoji: '🎮', color: '#FFD25E' },
+    { id: 'social', name: '交際送禮', emoji: '🎁', color: '#FF9E9E' },
+    { id: 'health', name: '醫療保健', emoji: '💊', color: '#86D8E8' },
+    { id: 'learn', name: '學習進修', emoji: '📚', color: '#B5A8FF' },
+    { id: 'insure', name: '保險', emoji: '🛡️', color: '#9AD9A0' },
+    { id: 'travel', name: '旅遊', emoji: '✈️', color: '#F5A3D7' },
+    { id: 'other', name: '其他', emoji: '🍀', color: '#C9C2C6' },
+  ],
+  income: [
+    { id: 'salary', name: '薪水', emoji: '💰', color: '#FFC94D' },
+    { id: 'bonus', name: '獎金', emoji: '🎉', color: '#FF9EC4' },
+    { id: 'part', name: '兼職外快', emoji: '💼', color: '#8FD3B6' },
+    { id: 'pocket', name: '零用錢', emoji: '🧧', color: '#FF8A80' },
+    { id: 'invest', name: '利息股利', emoji: '📈', color: '#7DB8FF' },
+    { id: 'other_in', name: '其他收入', emoji: '✨', color: '#C7B8FF' },
+  ],
+};
+const NOTE_HINTS = {
+  food: ['早餐', '午餐', '晚餐', '宵夜'], drink: ['手搖飲', '咖啡', '甜點', '零食'],
+  beauty: ['保養品', '化妝品', '剪髮', '美甲', '染燙'], clothes: ['衣服', '鞋子', '包包', '飾品'],
+  daily: ['衛生紙', '洗衣精', '沐浴用品', '日用品'], transport: ['捷運', '公車', '計程車', '加油', '停車', '高鐵'],
+  home: ['房租', '電費', '水費', '瓦斯'], phone: ['電話費', '網路費'], fun: ['電影', '遊戲', '影音訂閱', '唱歌'],
+  social: ['聚餐', '生日禮物', '紅包'], health: ['看醫生', '藥品', '保健食品'], learn: ['書', '課程'],
+  insure: ['保險費'], travel: ['住宿', '交通', '門票', '伴手禮'],
+  salary: ['薪水'], bonus: ['年終', '績效獎金'], part: ['兼職', '接案'], pocket: ['零用錢', '紅包'],
+  invest: ['利息', '股利'], other_in: ['發票中獎', '退款', '二手拍賣'],
+};
+const COLORS = ['#FFB677', '#E3B48A', '#FF8FB8', '#C9A0FF', '#7FD3C4', '#7DB8FF', '#A3CF7E', '#8EC5FC', '#FFD25E', '#FF9E9E', '#86D8E8', '#B5A8FF', '#9AD9A0', '#F5A3D7', '#FFC94D', '#C9C2C6'];
+const EMOJIS = ['🍱', '🍜', '🍔', '🍰', '🧋', '☕', '🍺', '🍓', '💄', '💅', '💇‍♀️', '👗', '👠', '👜', '🧴', '🧻', '🛒', '🚌', '🚇', '🚕', '⛽', '🛵', '🏠', '💡', '📱', '💻', '🎮', '🎬', '🎤', '🎁', '🎉', '💊', '🏥', '📚', '✏️', '🛡️', '✈️', '🏖️', '🐶', '🐱', '👶', '💝', '🧸', '🎀', '💰', '💼', '🧧', '📈', '✨', '🍀', '⭐', '🌸', '🎨', '🏋️', '🚗', '🧾'];
+const CF = 'https://cdn.jsdelivr.net/npm/@chinese-fonts/';
+const FONTS = [
+  { id: 'yozai', name: '悠哉字體・粗', desc: '少女手寫・預設', family: 'Yozai', css: CF + 'yozai@3.0.0/dist/Yozai-Bold/result.css', thick: '.1px' },
+  { id: 'yozaim', name: '悠哉字體・中', desc: '少女手寫・細一點', family: 'Yozai Medium', css: CF + 'yozai@3.0.0/dist/Yozai-Medium/result.css', thick: '.35px' },
+  { id: 'xiaolai', name: '小賴字體', desc: '可愛手寫・歪歪的', family: 'Xiaolai SC', css: CF + 'xiaolai@3.0.0/dist/Xiaolai/result.css', thick: '.45px' },
+  { id: 'marker', name: '霞鶩漫黑', desc: '麥克筆手寫', family: 'LXGW Marker Gothic', css: CF + 'lxgwmanhei@3.0.0/dist/LXGWMarkerGothic/result.css', thick: '.3px' },
+  { id: 'huninn', name: '粉圓體', desc: '圓圓正正的', family: 'Huninn', css: '', thick: '.45px' },
+];
+const fontOf = id => FONTS.find(f => f.id === id) || FONTS[0];
+function loadFont(f) {
+  if (!f.css || document.querySelector(`link[data-font="${f.id}"]`)) return;
+  const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = f.css; l.dataset.font = f.id; document.head.appendChild(l);
+}
+/* 俏皮歪歪字：每個字轉一點點、上下跳一點點 */
+const WOB_R = [-4, 3, -2, 4, -3, 2, -1, 3, -4, 2], WOB_Y = [1, -1.5, .5, -1, 1.5, -.5, 0, -1, 1, -1.5];
+function wob(text, seed = 0) {
+  return [...String(text)].map((ch, i) => ch === ' ' ? ' ' : `<span class="w" style="--r:${WOB_R[(i + seed) % 10]}deg;--y:${WOB_Y[(i + seed) % 10]}px;--i:${i}">${esc(ch)}</span>`).join('');
+}
+const THEMES = [
+  { id: 'pink', name: '草莓粉', color: '#FF7EB3' }, { id: 'lavender', name: '薰衣草', color: '#A98BFF' },
+  { id: 'mint', name: '薄荷綠', color: '#45C9A5' }, { id: 'peach', name: '蜜桃橘', color: '#FF9C6B' },
+  { id: 'sky', name: '天空藍', color: '#6BB6FF' },
+];
+
+function defaultState() {
+  return {
+    v: 1,
+    cats: JSON.parse(JSON.stringify(DEFAULT_CATS)),
+    records: [],
+    fixed: [],
+    budgets: {},
+    notices: [],
+    settings: {
+      font: 'yozai', theme: 'pink', sysNotify: false,
+      dailyRemind: true, remindTime: '21:00',
+      billRemind: true, leadDays: 1,
+      budgetRemind: true, alertPct: 80,
+      monthReport: true,
+    },
+    meta: { created: todayStr(), lastCheck: '', lastReport: ymAdd(curYm(), -1), onboarded: false, lastCat: { expense: 'food', income: 'salary' }, hideInstall: false, lastNudge: '' },
+  };
+}
+function migrate(s) {
+  const d = defaultState();
+  s.settings = { ...d.settings, ...(s.settings || {}) };
+  if (!FONTS.some(f => f.id === s.settings.font)) s.settings.font = 'yozai';
+  s.meta = { ...d.meta, ...(s.meta || {}) };
+  s.meta.lastCat = { ...d.meta.lastCat, ...(s.meta.lastCat || {}) };
+  s.cats = s.cats && s.cats.expense && s.cats.income ? s.cats : d.cats;
+  for (const k of ['records', 'fixed', 'notices']) if (!Array.isArray(s[k])) s[k] = [];
+  if (!s.budgets || typeof s.budgets !== 'object') s.budgets = {};
+  return s;
+}
+function load() {
+  try { const raw = localStorage.getItem(KEY); if (raw) return migrate(JSON.parse(raw)); } catch (e) { console.warn(e); }
+  return defaultState();
+}
+let S = load();
+function save() {
+  try { localStorage.setItem(KEY, JSON.stringify(S)); }
+  catch (e) { toast('⚠️ 儲存失敗，手機空間可能不足'); }
+}
+
+const ui = { tab: 'home', month: curYm(), selDay: todayStr(), calMode: 'cal', statsType: 'expense' };
+
+/* ---------------- 分類 ---------------- */
+const fallbackId = type => type === 'expense' ? 'other' : 'other_in';
+function cat(type, id) {
+  const list = S.cats[type] || [];
+  return list.find(c => c.id === id) || list.find(c => c.id === fallbackId(type)) || { id, name: '其他', emoji: '🍀', color: '#C9C2C6' };
+}
+const ico = c => `<span class="cat-ico" style="background:${c.color}45">${c.emoji}</span>`;
+
+/* ---------------- 計算 ---------------- */
+const recsOf = ym => S.records.filter(r => r.date.startsWith(ym));
+function budgetFor(ym) {
+  const keys = Object.keys(S.budgets).filter(k => k <= ym).sort();
+  return keys.length ? S.budgets[keys[keys.length - 1]] : {};
+}
+function setBudget(ym, catId, val) {
+  if (!S.budgets[ym]) S.budgets[ym] = { ...budgetFor(ym) };
+  if (val > 0) S.budgets[ym][catId] = val; else delete S.budgets[ym][catId];
+}
+function isPaid(f, ym) { const p = f.paid && f.paid[ym]; return !!p && p !== 'skip' && S.records.some(r => r.id === p); }
+function fixedIn(ym, type) {
+  return S.fixed.filter(f => (!type || f.type === type) && f.created.slice(0, 7) <= ym &&
+    (f.active || (f.endYm && (ym < f.endYm || (ym === f.endYm && isPaid(f, ym))))));
+}
+function dueDate(f, ym) { const n = dim(ym); return `${ym}-${pad(f.day === -1 ? n : Math.min(f.day, n))}`; }
+const dayText = d => d === -1 ? '月底' : `${d}號`;
+
+function monthStats(ym) {
+  const recs = recsOf(ym);
+  const exp = recs.filter(r => r.type === 'expense'), inc = recs.filter(r => r.type === 'income');
+  const expense = sum(exp), income = sum(inc);
+  const fxE = fixedIn(ym, 'expense'), fxI = fixedIn(ym, 'income');
+  const fixedExp = fxE.reduce((a, f) => a + f.amount, 0), fixedInc = fxI.reduce((a, f) => a + f.amount, 0);
+  const budget = budgetFor(ym);
+  const budgetTotal = Object.entries(budget).filter(([k]) => S.cats.expense.some(c => c.id === k)).reduce((a, [, v]) => a + (+v || 0), 0);
+  const plannedExp = fixedExp + budgetTotal;
+  const plannedInc = fixedInc + sum(inc.filter(r => !r.fixedId));
+  const varExp = sum(exp.filter(r => !r.fixedId));
+  return { ym, recs, exp, inc, expense, income, balance: income - expense, fxE, fxI, fixedExp, fixedInc, budget, budgetTotal, plannedExp, plannedInc, plannedBal: plannedInc - plannedExp, varExp };
+}
+function catPlan(st, catId) { return (+st.budget[catId] || 0) + st.fxE.filter(f => f.catId === catId).reduce((a, f) => a + f.amount, 0); }
+function catActual(st, catId) { return sum(st.exp.filter(r => r.catId === catId)); }
+function byCat(list, type) {
+  const m = {};
+  for (const r of list) m[r.catId] = (m[r.catId] || 0) + r.amount;
+  return Object.entries(m).map(([id, v]) => ({ c: cat(type, id), v })).sort((a, b) => b.v - a.v);
+}
+function daysLeftInMonth(ym) { return ym === curYm() ? dim(ym) - new Date().getDate() + 1 : 0; }
+function daysElapsed(ym) { const c = curYm(); return ym === c ? new Date().getDate() : (ym < c ? dim(ym) : 0); }
+
+/* ---------------- 吉祥物：寶貝豬 ---------------- */
+function pig(mood = 'happy', size = 80) {
+  const ink = '#5A3A48';
+  const eyes = {
+    happy: `<path d="M38 51q6-7 12 0M70 51q6-7 12 0" stroke="${ink}" stroke-width="3.6" fill="none" stroke-linecap="round"/>`,
+    wow: `<g fill="${ink}"><ellipse cx="44" cy="50" rx="6" ry="7"/><ellipse cx="76" cy="50" rx="6" ry="7"/></g><g fill="#fff"><circle cx="46.2" cy="47" r="2.5"/><circle cx="78.2" cy="47" r="2.5"/><circle cx="42" cy="53" r="1.2"/><circle cx="74" cy="53" r="1.2"/></g>`,
+    ok: `<g fill="${ink}"><ellipse cx="44" cy="51" rx="4.6" ry="5.6"/><ellipse cx="76" cy="51" rx="4.6" ry="5.6"/></g><g fill="#fff"><circle cx="45.6" cy="49" r="1.7"/><circle cx="77.6" cy="49" r="1.7"/></g>`,
+    worried: `<g fill="${ink}"><ellipse cx="44" cy="52" rx="4.4" ry="5.2"/><ellipse cx="76" cy="52" rx="4.4" ry="5.2"/></g><g fill="#fff"><circle cx="45.4" cy="50" r="1.6"/><circle cx="77.4" cy="50" r="1.6"/></g><path d="M37 42l11-3M83 42l-11-3" stroke="${ink}" stroke-width="2.6" stroke-linecap="round"/>`,
+    cry: `<path d="M38 46l9 5-9 5M82 46l-9 5 9 5" stroke="${ink}" stroke-width="3.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/><path d="M33 60q-4 8 0 11q4-3 0-11zM87 60q-4 8 0 11q4-3 0-11z" fill="#8FD3FF"/>`,
+    hello: `<g fill="${ink}"><ellipse cx="44" cy="51" rx="4.6" ry="5.6"/></g><circle cx="45.6" cy="49" r="1.7" fill="#fff"/><path d="M70 51q6-7 12 0" stroke="${ink}" stroke-width="3.6" fill="none" stroke-linecap="round"/>`,
+  };
+  const mouth = {
+    happy: `<path d="M53 81q7 7 14 0" stroke="${ink}" stroke-width="3" fill="#FF6F91" stroke-linecap="round" stroke-linejoin="round"/>`,
+    wow: `<path d="M52 80q8 10 16 0z" fill="#FF6F91" stroke="${ink}" stroke-width="2.6" stroke-linejoin="round"/>`,
+    ok: `<path d="M55 81q5 3.5 10 0" stroke="${ink}" stroke-width="2.8" fill="none" stroke-linecap="round"/>`,
+    worried: `<path d="M52 83q4-3 8 0t8 0" stroke="${ink}" stroke-width="2.8" fill="none" stroke-linecap="round"/>`,
+    cry: `<ellipse cx="60" cy="84" rx="5" ry="4" fill="#FF6F91" stroke="${ink}" stroke-width="2.4"/>`,
+    hello: `<path d="M53 81q7 7 14 0" stroke="${ink}" stroke-width="3" fill="#FF6F91" stroke-linecap="round" stroke-linejoin="round"/>`,
+  };
+  const m = eyes[mood] ? mood : 'happy';
+  return `<svg class="mascot" width="${size}" height="${Math.round(size * 112 / 124)}" viewBox="-2 0 124 112" aria-hidden="true">
+    <path d="M103 62q12-5 8 4q-4 7 5 7" stroke="#FFB0C8" stroke-width="3.4" fill="none" stroke-linecap="round"/>
+    <rect x="33" y="88" width="15" height="16" rx="7" fill="#FFB0C8" stroke="#fff" stroke-width="2.5"/>
+    <rect x="72" y="88" width="15" height="16" rx="7" fill="#FFB0C8" stroke="#fff" stroke-width="2.5"/>
+    <path d="M24 42C18 22 28 10 46 24Z" fill="#FFB0C8" stroke="#fff" stroke-width="3" stroke-linejoin="round"/>
+    <path d="M96 42C102 22 92 10 74 24Z" fill="#FFB0C8" stroke="#fff" stroke-width="3" stroke-linejoin="round"/>
+    <ellipse cx="60" cy="60" rx="46" ry="39" fill="#FFC6D9" stroke="#fff" stroke-width="3.5"/>
+    <path d="M28 34C26 24 31 19 39 25Z" fill="#FF97B8"/><path d="M92 34C94 24 89 19 81 25Z" fill="#FF97B8"/>
+    <ellipse cx="40" cy="35" rx="10" ry="5.5" fill="#fff" opacity=".45" transform="rotate(-24 40 35)"/>
+    <rect x="50" y="24" width="20" height="4.6" rx="2.3" fill="#F08DAE"/>
+    <ellipse cx="29" cy="65" rx="7.5" ry="4.6" fill="#FF7FA8" opacity=".45"/><ellipse cx="91" cy="65" rx="7.5" ry="4.6" fill="#FF7FA8" opacity=".45"/>
+    ${eyes[m]}
+    <ellipse cx="60" cy="67" rx="15" ry="10.5" fill="#FF9FBF"/>
+    <ellipse cx="54.5" cy="67" rx="2.4" ry="3.5" fill="#D9648C"/><ellipse cx="65.5" cy="67" rx="2.4" ry="3.5" fill="#D9648C"/>
+    ${mouth[m]}
+  </svg>`;
+}
+const MSGS = {
+  hello: ['嗨～我是寶貝豬 🐷 一起來記帳吧！', '按下面的 ＋ 記第一筆吧～'],
+  happy: ['今天也是存錢小天才 ✨', '錢錢乖乖待在撲滿裡～', '照這樣下去月底可以吃大餐！', '好棒棒，花得很聰明 💕'],
+  ok: ['花得剛剛好，繼續保持 💪', '要記得留點錢給月底的自己唷', '不錯不錯，穩穩的～'],
+  worried: ['預算快用完了…省一點點好嗎 🥺', '錢包開始緊張了！', '這幾天先少喝一杯飲料？'],
+  cry: ['嗚嗚超支了…下個月一起加油 😭', '撲滿瘦了一圈 QQ', '沒關係，有記帳就是很棒的開始！'],
+  wow: ['存到錢了！你是最棒的 🎉'],
+};
+function moodOf(st) {
+  if (!S.records.length) return 'hello';
+  if (st.plannedExp <= 0) return st.balance >= 0 ? 'happy' : 'worried';
+  const p = st.expense / st.plannedExp;
+  return p < .6 ? 'happy' : p < .85 ? 'ok' : p <= 1 ? 'worried' : 'cry';
+}
+function pickMsg(mood) { const a = MSGS[mood] || MSGS.happy; return a[new Date().getDate() % a.length]; }
+
+/* ---------------- 固定收支 ---------------- */
+function fixedStatus(f, ym) {
+  const p = f.paid && f.paid[ym];
+  if (p && p !== 'skip' && S.records.some(r => r.id === p)) return { st: 'paid', rid: p };
+  if (p) return { st: 'skip' };
+  const due = dueDate(f, ym), t = todayStr();
+  if (ym > curYm()) return { st: 'future', due };
+  if (due < f.created) return { st: 'before', due };
+  const left = daysBetween(t, due);
+  if (left < 0) return { st: 'overdue', due, left };
+  return { st: left <= S.settings.leadDays ? 'soon' : 'upcoming', due, left };
+}
+function addRecordRaw(o) {
+  const r = { id: uid(), type: o.type, amount: Math.round(o.amount), catId: o.catId, date: o.date, note: o.note || '', createdAt: Date.now() };
+  if (o.fixedId) r.fixedId = o.fixedId;
+  S.records.push(r);
+  return r;
+}
+function processFixed() {
+  const t = todayStr(), cym = curYm();
+  let n = 0;
+  for (const f of S.fixed) {
+    if (!f.auto || !f.active) continue;
+    let ym = f.created.slice(0, 7), guard = 0;
+    while (ym <= cym && guard++ < 72) {
+      const due = dueDate(f, ym);
+      if (!(f.paid && f.paid[ym]) && due >= f.created && due <= t) {
+        const r = addRecordRaw({ type: f.type, amount: f.amount, catId: f.catId, date: due, note: f.name, fixedId: f.id });
+        (f.paid = f.paid || {})[ym] = r.id; n++;
+        pushNotice(f.type === 'expense' ? '💸' : '💰', `已自動記帳：${f.name}`, `${f.type === 'expense' ? '支出' : '收入'} ${money(f.amount)}・${dayLabel(due)}`, false, `auto:${f.id}:${ym}`);
+      }
+      ym = ymAdd(ym, 1);
+    }
+  }
+  if (n) save();
+  return n;
+}
+function payFixed(id, ym) {
+  const f = S.fixed.find(x => x.id === id); if (!f) return;
+  const before = monthStats(ym);
+  const date = ym === curYm() ? todayStr() : dueDate(f, ym);
+  const r = addRecordRaw({ type: f.type, amount: f.amount, catId: f.catId, date, note: f.name, fixedId: f.id });
+  (f.paid = f.paid || {})[ym] = r.id;
+  save(); burst(); toast(`${f.type === 'expense' ? '已記下' : '入帳'}「${esc(f.name)}」${money(f.amount)} ✓`);
+  if (f.type === 'expense') budgetCheck(before, monthStats(ym), f.catId, ym);
+  render();
+}
+
+/* ---------------- 通知 ---------------- */
+function pushNotice(icon, title, body, sys = true, key = '', go = '') {
+  if (key && S.notices.some(n => n.key === key)) return false;
+  S.notices.unshift({ id: uid(), icon, title, body, time: Date.now(), read: false, key, go });
+  S.notices = S.notices.slice(0, 60);
+  save();
+  if (sys) sysNotify(title, body, key);
+  return true;
+}
+async function sysNotify(title, body, tag) {
+  if (!S.settings.sysNotify || !('Notification' in window) || Notification.permission !== 'granted') return;
+  const opt = { body, tag: tag || uid(), icon: 'icons/icon-192.png', badge: 'icons/icon-192.png' };
+  try {
+    const reg = navigator.serviceWorker && await navigator.serviceWorker.getRegistration();
+    if (reg) { await reg.showNotification(title, opt); return; }
+  } catch (e) { /* fallthrough */ }
+  try { new Notification(title, opt); } catch (e) { /* ignore */ }
+}
+function budgetCheck(before, after, catId, ym) {
+  if (!S.settings.budgetRemind || ym !== curYm()) return;
+  const ths = [S.settings.alertPct, 100];
+  const hit = (b, a, plan) => { let h = 0; if (plan > 0) for (const x of ths) if (b < plan * x / 100 && a >= plan * x / 100) h = x; return h; };
+  const c = cat('expense', catId);
+  const planC = catPlan(after, catId), bC = catActual(before, catId), aC = catActual(after, catId);
+  const hc = hit(bC, aC, planC), ht = hit(before.expense, after.expense, after.plannedExp);
+  const alerts = [];
+  if (hc === 100) alerts.push({ mood: 'cry', icon: c.emoji, title: `「${c.name}」超出預算了！`, body: `預計 ${money(planC)}，已經花了 ${money(aC)}，超支 ${money(aC - planC)} 🥺`, key: `bud:${ym}:${catId}:100` });
+  else if (hc) alerts.push({ mood: 'worried', icon: c.emoji, title: `「${c.name}」預算用了 ${Math.round(aC / planC * 100)}%`, body: `預計 ${money(planC)}，還剩 ${money(planC - aC)} 可以花喔`, key: `bud:${ym}:${catId}:${hc}` });
+  if (ht === 100) alerts.push({ mood: 'cry', icon: '🚨', title: '這個月的預計支出超支了！', body: `預計 ${money(after.plannedExp)}，已花 ${money(after.expense)}，超出 ${money(after.expense - after.plannedExp)}`, key: `tot:${ym}:100` });
+  else if (ht) alerts.push({ mood: 'worried', icon: '⚠️', title: `本月預計支出已用 ${Math.round(after.expense / after.plannedExp * 100)}%`, body: `還剩 ${money(after.plannedExp - after.expense)}，月底前要省著點花喔`, key: `tot:${ym}:${ht}` });
+  const fresh = alerts.filter(a => pushNotice(a.icon, a.title, a.body, true, a.key, 'stats'));
+  if (fresh.length) {
+    const a = fresh[fresh.length - 1];
+    setTimeout(() => openModal(`${pig(a.mood, 100)}<h3 class="sticker">${wob(a.title)}</h3><p>${esc(a.body)}${fresh.length > 1 ? `<br>${esc(fresh[0].title)}` : ''}</p><button class="btn block" data-act="close">知道了，我會省一點 💪</button>`), 450);
+  }
+}
+function dailyCheck(force) {
+  const t = todayStr(), cym = curYm();
+  processFixed();
+  if (!force && S.meta.lastCheck === t) return;
+  if (S.settings.billRemind) {
+    for (const f of S.fixed.filter(x => x.type === 'expense' && x.active)) {
+      const s = fixedStatus(f, cym);
+      if (s.st === 'soon') pushNotice('📅', s.left === 0 ? `今天要繳「${f.name}」喔` : `「${f.name}」再 ${s.left} 天要繳`, `${money(f.amount)}・${dayLabel(s.due)}${f.auto ? '（到時候會自動記帳）' : ''}`, true, `bill:${f.id}:${t}`, 'home');
+      else if (s.st === 'overdue') pushNotice('⏰', `「${f.name}」還沒記帳喔`, `繳費日是 ${dayLabel(s.due)}，繳了記得在首頁按「繳了」`, true, `billod:${f.id}:${cym}`, 'home');
+    }
+  }
+  if (S.settings.monthReport) {
+    if (t === `${cym}-${pad(dim(cym))}`) pushNotice('🗓️', '今天是月底囉！', '來看看這個月花了多少、存了多少吧～', true, `monthend:${cym}`, 'stats');
+    const prev = ymAdd(cym, -1);
+    if (S.meta.lastReport < prev && recsOf(prev).length) {
+      S.meta.lastReport = prev;
+      pushNotice('🎉', `${ymLabel(prev)}成績單出爐！`, '點我看看上個月的收支結算', true, `report:${prev}`, `report:${prev}`);
+      setTimeout(() => showReport(prev), 700);
+    }
+  }
+  S.meta.lastCheck = t;
+  save();
+}
+function reminderTick() {
+  const now = new Date(), t = todayStr();
+  const hm = `${pad(now.getHours())}:${pad(now.getMinutes())}`;
+  if (S.meta.lastCheck !== t) { dailyCheck(); render(); }
+  if (S.settings.dailyRemind && hm >= S.settings.remindTime && S.meta.lastNudge !== t && !S.records.some(r => r.date === t)) {
+    S.meta.lastNudge = t;
+    pushNotice('✏️', '今天記帳了嗎？', '花了什麼都記下來，寶貝豬幫你顧荷包 🐷', true, `daily:${t}`, 'add');
+    if (ui.tab === 'home') render();
+  }
+}
+const unreadCount = () => S.notices.filter(n => !n.read).length;
+
+/* ---------------- 行事曆提醒 (.ics) ---------------- */
+const icsEsc = s => String(s).replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\n/g, '\\n');
+function icsFold(line) {
+  const enc = new TextEncoder(); const out = []; let cur = '', bytes = 0;
+  for (const ch of line) { const b = enc.encode(ch).length; if (bytes + b > 73) { out.push(cur); cur = ' ' + ch; bytes = 1 + b; } else { cur += ch; bytes += b; } }
+  out.push(cur); return out.join('\r\n');
+}
+const icsDT = (ds, hm) => ds.replace(/-/g, '') + 'T' + hm.replace(':', '') + '00';
+function appUrl() { return location.protocol.startsWith('http') ? location.origin + location.pathname : ''; }
+function buildICS(events) {
+  const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
+  const L = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//BabyLedger//ZH-TW', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', 'X-WR-CALNAME:寶貝記帳提醒'];
+  for (const e of events) {
+    L.push('BEGIN:VEVENT', `UID:${e.uid}@baby-ledger`, `DTSTAMP:${stamp}`, `DTSTART:${icsDT(e.date, e.time)}`, 'DURATION:PT15M',
+      `RRULE:${e.rrule}`, `SUMMARY:${icsEsc(e.title)}`, `DESCRIPTION:${icsEsc(e.desc)}`);
+    if (appUrl()) L.push(`URL:${appUrl()}`);
+    for (const tr of e.alarms) L.push('BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${icsEsc(e.title)}`, `TRIGGER:${tr}`, 'END:VALARM');
+    L.push('END:VEVENT');
+  }
+  L.push('END:VCALENDAR');
+  return L.map(icsFold).join('\r\n') + '\r\n';
+}
+function billEvent(f) {
+  const cym = curYm(); let due = dueDate(f, cym);
+  if (due < todayStr()) due = dueDate(f, ymAdd(cym, 1));
+  const lead = +S.settings.leadDays;
+  return {
+    uid: `bill-${f.id}`, date: due, time: '10:00', rrule: f.day === -1 ? 'FREQ=MONTHLY;BYMONTHDAY=-1' : `FREQ=MONTHLY;BYMONTHDAY=${f.day}`,
+    title: `💸 繳費提醒：${f.name} ${money(f.amount)}`, desc: `每月${dayText(f.day)}要繳「${f.name}」${money(f.amount)}，繳完記得打開寶貝記帳記一下喔！`,
+    alarms: lead > 0 ? [`-P${lead}D`, 'PT0S'] : ['PT0S'],
+  };
+}
+function calendarEvents(kind, id) {
+  const cym = curYm();
+  if (kind === 'daily') return [{ uid: 'daily-reminder', date: todayStr(), time: S.settings.remindTime, rrule: 'FREQ=DAILY', title: '🐷 寶貝記帳時間到！', desc: '今天花了什麼呢？打開寶貝記帳記一下吧～', alarms: ['PT0S'] }];
+  if (kind === 'report') return [{ uid: 'month-report', date: `${cym}-${pad(dim(cym))}`, time: '20:00', rrule: 'FREQ=MONTHLY;BYMONTHDAY=-1', title: '🎉 月底結算時間！', desc: '這個月存了多少錢呢？打開寶貝記帳看看成績單吧！', alarms: ['PT0S'] }];
+  if (kind === 'bill') { const f = S.fixed.find(x => x.id === id); return f ? [billEvent(f)] : []; }
+  if (kind === 'bills') return S.fixed.filter(f => f.type === 'expense' && f.active).map(billEvent);
+  return [];
+}
+function addToCalendar(kind, id) {
+  const evs = calendarEvents(kind, id);
+  if (!evs.length) { toast('還沒有固定支出可以加喔'); return; }
+  const text = buildICS(evs);
+  const name = { daily: '每日記帳提醒', report: '月底結算提醒', bill: '繳費提醒', bills: '固定支出繳費提醒' }[kind] + '.ics';
+  if (isIOS()) {
+    // iPhone：主畫面 App 裡不能直接開行事曆檔，所以開一個小頁面（Safari）讓你按「加入行事曆」
+    const page = 'calendar.html#' + encodeURIComponent(text);
+    const w = window.open(page, '_blank');
+    if (!w) location.href = page;
+    return;
+  }
+  const url = URL.createObjectURL(new Blob([text], { type: 'text/calendar;charset=utf-8' }));
+  const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+  setTimeout(() => openModal(`<div style="font-size:46px">📅</div><h3 class="sticker">${wob('加到行事曆')}</h3><p>已下載提醒檔（.ics），打開它就能加入行事曆 🔔</p>
+    <button class="btn block" data-act="close">好的</button>`), 300);
+}
+/* ---------------- 圖層：sheet / modal / toast ---------------- */
+const sheets = {};
+function openSheet(name, renderFn, cls = '') {
+  const ov = document.createElement('div');
+  ov.className = 'overlay';
+  ov.innerHTML = `<div class="sheet ${cls}"><div class="grab"></div><div class="sheet-body"></div></div>`;
+  ov.addEventListener('click', e => { if (e.target === ov) closeLayer(ov); });
+  $('.sheet-body', ov).innerHTML = renderFn();
+  $('#layer').appendChild(ov);
+  sheets[name] = { ov, renderFn };
+  ov.dataset.name = name;
+  document.body.style.overflow = 'hidden';
+  addSwipeClose(ov);
+  return ov;
+}
+function refreshSheet(name) {
+  const s = sheets[name]; if (!s || !s.ov.isConnected) return;
+  const sh = $('.sheet', s.ov), top = sh.scrollTop;
+  $('.sheet-body', s.ov).innerHTML = s.renderFn();
+  sh.scrollTop = top;
+}
+function openModal(html) {
+  const ov = document.createElement('div');
+  ov.className = 'overlay center';
+  ov.innerHTML = `<div class="modal">${html}</div>`;
+  ov.addEventListener('click', e => { if (e.target === ov) closeLayer(ov); });
+  $('#layer').appendChild(ov);
+  document.body.style.overflow = 'hidden';
+  return ov;
+}
+function closeLayer(ov) {
+  ov = ov || $('#layer').lastElementChild;
+  if (!ov || ov.classList.contains('closing')) return;
+  ov.classList.add('closing');
+  if (ov.dataset.name) delete sheets[ov.dataset.name];
+  setTimeout(() => { ov.remove(); if (!$('#layer').children.length) document.body.style.overflow = ''; }, 190);
+}
+function addSwipeClose(ov) {
+  const sh = $('.sheet', ov); let y0 = null, dy = 0;
+  sh.addEventListener('touchstart', e => { if (sh.scrollTop <= 0 && e.target.closest('.grab, .sheet-h')) { y0 = e.touches[0].clientY; dy = 0; } }, { passive: true });
+  sh.addEventListener('touchmove', e => { if (y0 === null) return; dy = Math.max(0, e.touches[0].clientY - y0); sh.style.transform = `translateY(${dy}px)`; }, { passive: true });
+  sh.addEventListener('touchend', () => { if (y0 === null) return; sh.style.transform = ''; if (dy > 90) closeLayer(ov); y0 = null; });
+}
+function confirmBox(title, text, okText, onOk, danger) {
+  const ov = openModal(`<div style="font-size:44px">${danger ? '🥺' : '🐷'}</div><h3 class="sticker">${wob(title)}</h3><p>${text}</p>
+    <div class="btn-row"><button class="btn ghost" data-act="close">取消</button><button class="btn ${danger ? 'danger' : ''}" id="cb-ok">${okText}</button></div>`);
+  $('#cb-ok', ov).addEventListener('click', () => { closeLayer(ov); onOk(); });
+}
+let toastTimer;
+function toast(html, ms = 1900) {
+  const t = $('#toast'); t.innerHTML = html; t.classList.add('show');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), ms);
+}
+function burst() {
+  const b = $('.tab-add').getBoundingClientRect(); const x = b.left + b.width / 2, y = b.top;
+  const em = ['💖', '✨', '🪙', '💗', '⭐'];
+  for (let i = 0; i < 9; i++) {
+    const s = document.createElement('span'); s.className = 'burst'; s.textContent = em[i % em.length];
+    s.style.left = (x - 11) + 'px'; s.style.top = (y - 10) + 'px';
+    s.style.setProperty('--dx', (Math.random() * 220 - 110) + 'px'); s.style.setProperty('--dy', (-80 - Math.random() * 170) + 'px'); s.style.setProperty('--r', (Math.random() * 120 - 60) + 'deg');
+    document.body.appendChild(s); setTimeout(() => s.remove(), 1050);
+  }
+}
+
+/* ---------------- 共用元件 ---------------- */
+function monthSw() {
+  const isCur = ui.month === curYm();
+  return `<div class="month-sw"><button class="mbtn" data-act="mprev" aria-label="上個月">‹</button>
+    <button class="mlabel thick" data-act="mnow">${ymLabel(ui.month)}${isCur ? '' : '<small>回本月</small>'}</button>
+    <button class="mbtn" data-act="mnext" aria-label="下個月">›</button></div>`;
+}
+function recRow(r, showDate) {
+  const c = cat(r.type, r.catId), e = r.type === 'expense';
+  const sub = [showDate ? dayShort(r.date) : '', esc(r.note)].filter(Boolean).join('・');
+  return `<div class="rec" data-act="rec" data-id="${r.id}">${ico(c)}<div class="mid"><div class="nm">${esc(c.name)}${r.fixedId ? '<span class="tag">固定</span>' : ''}</div>${sub ? `<div class="nt">${sub}</div>` : ''}</div><div class="amt num ${e ? 'neg' : 'pos'}">${e ? '-' : '+'}$${fmt(r.amount)}</div></div>`;
+}
+const sortRecs = list => list.slice().sort((a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt);
+function progCls(p) { return p > 1 ? 'over' : p >= S.settings.alertPct / 100 ? 'warn' : 'ok'; }
+function header(title, extra = '') { return `<div class="hdr"><h1><span class="sticker">${wob(title)}</span></h1>${extra}</div>`; }
+function bellGear() { const u = unreadCount(); return `<button class="icon-btn" data-act="bell" aria-label="通知">🔔${u ? `<span class="badge">${u > 9 ? '9+' : u}</span>` : ''}</button><button class="icon-btn" data-act="settings" aria-label="設定">⚙️</button>`; }
+
+/* ---------------- 首頁 ---------------- */
+function renderHome() {
+  const ym = ui.month, st = monthStats(ym), isCur = ym === curYm(), t = todayStr();
+  const mood = moodOf(st);
+  const allInc = sum(S.records.filter(r => r.type === 'income')), allExp = sum(S.records.filter(r => r.type === 'expense'));
+  let h = `<div class="hdr"><h1><span class="sticker">${wob('寶貝記帳')}</span><span class="heart">💗</span></h1>${bellGear()}</div>${monthSw()}`;
+
+  h += `<div class="hero"><div class="hero-top"><div class="hero-l"><div class="lbl">${isCur ? '本月' : mLabel(ym)}結餘</div><div class="big num">${money(st.balance)}</div></div><div class="hero-r">${pig(mood, 92)}</div></div>
+    <div class="bubble">${pickMsg(mood)}</div>
+    <div class="row"><div class="pill">收入<b class="num">${money(st.income)}</b></div><div class="pill">支出<b class="num">${money(st.expense)}</b></div><div class="pill">預計結餘<b class="num">${money(st.plannedBal)}</b></div></div>
+    ${allInc ? `<div class="savings">🐷 撲滿累計存下 ${money(allInc - allExp)}</div>` : ''}</div>`;
+
+  if (isCur && isIOS() && !isStandalone() && !S.meta.hideInstall)
+    h += `<div class="banner pink"><span class="bi">📲</span><span class="grow">把我加到主畫面，用起來就像真的 App，也才能收到通知喔！</span><button data-act="install">教我</button></div>`;
+  if (isCur && !S.records.some(r => r.date === t) && S.records.length && new Date().getHours() >= +S.settings.remindTime.slice(0, 2))
+    h += `<div class="banner"><span class="bi">✏️</span><span class="grow">今天還沒記帳喔～花了什麼呢？</span><button data-act="add">記一筆</button></div>`;
+
+  // 預計 vs 實際
+  h += `<div class="card"><div class="card-t">🎯 <span class="grow thick">預計 vs 實際支出</span><button class="more" data-act="tab" data-tab="plan">調整計畫</button></div>`;
+  if (st.plannedExp > 0) {
+    const p = st.expense / st.plannedExp, left = st.plannedExp - st.expense;
+    h += `<div class="prog ${progCls(p)}"><i style="width:${Math.min(100, p * 100).toFixed(1)}%"></i></div>
+      <div class="plan-nums"><div>預計支出<b class="num">${money(st.plannedExp)}</b></div><div>實際支出<b class="num">${money(st.expense)}</b></div><div>${left >= 0 ? '還可以花' : '已超支'}<b class="num ${left >= 0 ? '' : 'neg'}">${money(Math.abs(left))}</b></div></div>`;
+    if (isCur) {
+      const varLeft = st.budgetTotal - st.varExp, dl = daysLeftInMonth(ym);
+      if (st.budgetTotal > 0 && varLeft > 0) h += `<div class="tip">🍀 接下來 ${dl} 天，每天可以花 <b class="num">${money(varLeft / dl)}</b></div>`;
+      else if (st.budgetTotal > 0) h += `<div class="tip over">🥺 這個月的變動花費已超出預計 ${money(-varLeft)}，先省一點點～</div>`;
+    }
+  } else {
+    h += `<div class="empty">${pig('hello', 64)}還沒設定預計支出喔～<br>設定好每個分類要花多少，我會幫你盯預算！</div><button class="btn block" data-act="tab" data-tab="plan" style="margin-top:8px">去設定計畫 📝</button>`;
+  }
+  h += `</div>`;
+
+  // 今日 / 最近
+  if (isCur) {
+    const tr = sortRecs(S.records.filter(r => r.date === t));
+    const te = sum(tr.filter(r => r.type === 'expense'));
+    h += `<div class="card"><div class="card-t">☀️ <span class="grow thick">今天 ${dayShort(t)}（${WD[new Date().getDay()]}）</span><span class="small muted">花了 <b class="neg num">${money(te)}</b></span></div>`;
+    h += tr.length ? tr.map(r => recRow(r)).join('') : `<div class="empty">今天還沒有紀錄～<br>按下面的 <b style="color:var(--pri-deep)">＋</b> 記第一筆吧！</div>`;
+    h += `</div>`;
+  } else {
+    const rr = sortRecs(st.recs).slice(0, 6);
+    h += `<div class="card"><div class="card-t">🧾 <span class="grow thick">${mLabel(ym)}最近紀錄</span><button class="more" data-act="tab" data-tab="cal">看全部</button></div>`;
+    h += rr.length ? rr.map(r => recRow(r, true)).join('') : `<div class="empty">這個月沒有紀錄喔</div>`;
+    h += `</div>`;
+  }
+
+  // 固定收支
+  const fx = [...st.fxE, ...st.fxI].sort((a, b) => dueDate(a, ym).localeCompare(dueDate(b, ym)));
+  const paidN = fx.filter(f => fixedStatus(f, ym).st === 'paid').length;
+  h += `<div class="card"><div class="card-t">📌 <span class="grow thick">每月固定收支</span>${fx.length ? `<span class="small muted">已入帳 ${paidN}/${fx.length}</span>` : ''}</div>`;
+  h += fx.length ? fx.map(f => fixedRow(f, ym)).join('') : `<div class="empty">像房租、電話費、訂閱、薪水<br>加進來就會每月自動提醒＆記帳 ✨</div><button class="add-line" data-act="fxnew" data-type="expense">＋ 新增固定支出</button>`;
+  h += `</div>`;
+
+  // 本月花費前三
+  const top = byCat(st.exp, 'expense').slice(0, 3);
+  if (top.length) {
+    h += `<div class="card"><div class="card-t">🏆 <span class="grow thick">${isCur ? '本月' : mLabel(ym)}花費排行</span><button class="more" data-act="tab" data-tab="stats">更多統計</button></div>`;
+    h += top.map((x, i) => `<div class="legend-row">${ico(x.c)}<div class="mid"><div class="top"><span>${['🥇', '🥈', '🥉'][i]} ${esc(x.c.name)}</span><b class="num">${money(x.v)}</b></div><div class="prog thin"><i style="width:${(x.v / top[0].v * 100).toFixed(1)}%;background:${x.c.color}"></i></div></div></div>`).join('');
+    h += `</div>`;
+  }
+  return h;
+}
+function fixedRow(f, ym) {
+  const c = cat(f.type, f.catId), s = fixedStatus(f, ym), inc = f.type === 'income';
+  let chip;
+  switch (s.st) {
+    case 'paid': chip = `<button class="chip paid" data-act="rec" data-id="${s.rid}">${inc ? '已入帳' : '已繳'} ✓</button>`; break;
+    case 'skip': chip = `<button class="chip" data-act="fxpay" data-id="${f.id}" data-ym="${ym}">略過・補記</button>`; break;
+    case 'future': chip = `<span class="chip">${dayShort(s.due)}</span>`; break;
+    case 'before': chip = `<button class="chip" data-act="fxpay" data-id="${f.id}" data-ym="${ym}">補記</button>`; break;
+    case 'overdue': chip = `<button class="chip act" data-act="fxpay" data-id="${f.id}" data-ym="${ym}">${inc ? '入帳了' : '繳了'} ✓</button>`; break;
+    default: chip = `<button class="chip ${s.st === 'soon' ? 'soon' : ''}" data-act="fxpay" data-id="${f.id}" data-ym="${ym}">${s.left === 0 ? '今天' : s.left === 1 ? '明天' : s.left + '天後'}・${inc ? '入帳' : '繳了'}</button>`;
+  }
+  const sub = `每月${dayText(f.day)}${f.auto ? '・自動記帳' : ''}${s.st === 'overdue' ? '・<span class="neg">已過繳費日</span>' : ''}`;
+  return `<div class="fx">${ico(c)}<div class="mid" data-act="fxedit" data-id="${f.id}"><div class="nm">${esc(f.name)} <b class="num ${inc ? 'pos' : ''}" style="font-size:14px">${inc ? '+' : ''}${money(f.amount)}</b></div><div class="sub">${sub}</div></div>${chip}</div>`;
+}
+
+/* ---------------- 明細 / 日曆 ---------------- */
+function renderCal() {
+  const ym = ui.month, st = monthStats(ym), t = todayStr();
+  if (!ui.selDay.startsWith(ym)) ui.selDay = ym === curYm() ? t : `${ym}-01`;
+  let h = header('收支明細', bellGear()) + monthSw();
+  h += `<div class="strip"><div>收入<b class="num pos">${money(st.income)}</b></div><div>支出<b class="num neg">${money(st.expense)}</b></div><div>結餘<b class="num">${money(st.balance)}</b></div></div>`;
+  h += `<div class="seg"><button class="${ui.calMode === 'cal' ? 'on' : ''}" data-act="calmode" data-mode="cal">📅 日曆</button><button class="${ui.calMode === 'list' ? 'on' : ''}" data-act="calmode" data-mode="list">📋 清單</button></div>`;
+  if (ui.calMode === 'cal') {
+    const n = dim(ym), first = parseD(`${ym}-01`).getDay();
+    const dayExp = {}, dayInc = {}, dayVar = {};
+    for (const r of st.recs) {
+      const m = r.type === 'expense' ? dayExp : dayInc; m[r.date] = (m[r.date] || 0) + r.amount;
+      if (r.type === 'expense' && !r.fixedId) dayVar[r.date] = (dayVar[r.date] || 0) + r.amount;
+    }
+    const max = Math.max(1, ...Object.values(dayVar));
+    let g = WD.map((w, i) => `<div class="wd ${i === 0 ? 'sun' : ''}">${w}</div>`).join('');
+    for (let i = 0; i < first; i++) g += `<div class="d blank"></div>`;
+    for (let d = 1; d <= n; d++) {
+      const ds = `${ym}-${pad(d)}`, v = dayExp[ds] || 0;
+      const lv = v ? Math.max(1, Math.min(3, Math.ceil((dayVar[ds] || 0) / max * 3))) : 0;
+      const bg = ['', 'var(--pri-soft)', 'color-mix(in srgb, var(--pri) 30%, #fff)', 'color-mix(in srgb, var(--pri) 48%, #fff)'][lv];
+      g += `<button class="d ${ds === t ? 'today' : ''} ${ds === ui.selDay ? 'sel' : ''} ${ds > t ? 'future' : ''}" data-act="day" data-date="${ds}" ${bg ? `style="background:${bg}"` : ''}>${d}${v ? `<span class="v">${compact(v)}</span>` : ''}${dayInc[ds] ? '<span class="inc"></span>' : ''}</button>`;
+    }
+    h += `<div class="card"><div class="calg">${g}</div></div>`;
+    const dr = sortRecs(st.recs.filter(r => r.date === ui.selDay));
+    const de = sum(dr.filter(r => r.type === 'expense')), di = sum(dr.filter(r => r.type === 'income'));
+    h += `<div class="card"><div class="card-t">🗓️ <span class="grow thick">${dayLabel(ui.selDay)}</span><span class="small muted">支出 <b class="neg num">${money(de)}</b>${di ? `　收入 <b class="pos num">${money(di)}</b>` : ''}</span></div>`;
+    h += dr.length ? dr.map(r => recRow(r)).join('') : `<div class="empty">這天沒有紀錄～</div>`;
+    h += `<button class="add-line" data-act="add" data-date="${ui.selDay}">＋ 記在這一天</button></div>`;
+  } else {
+    const all = sortRecs(st.recs);
+    if (!all.length) h += `<div class="card"><div class="empty">${pig('hello', 70)}這個月還沒有紀錄喔～</div></div>`;
+    else {
+      const days = [...new Set(all.map(r => r.date))];
+      h += `<div class="card" style="padding-top:6px">` + days.map(d => {
+        const rs = all.filter(r => r.date === d), e = sum(rs.filter(r => r.type === 'expense'));
+        return `<div class="day-h"><b>${dayLabel(d)}</b><span>支出 ${money(e)}</span></div>` + rs.map(r => recRow(r)).join('');
+      }).join('') + `</div>`;
+    }
+  }
+  return h;
+}
+
+/* ---------------- 統計 ---------------- */
+function donut(items, total, size = 200) {
+  const r = 72, c = 2 * Math.PI * r; let off = 0, segs = '';
+  if (!total) segs = `<circle r="${r}" cx="100" cy="100" fill="none" stroke="var(--pri-softer)" stroke-width="30"/>`;
+  else for (const it of items) {
+    const len = it.v / total * c, gap = items.length > 1 ? Math.min(2.2, len / 2) : 0;
+    segs += `<circle r="${r}" cx="100" cy="100" fill="none" stroke="${it.c.color}" stroke-width="30" stroke-dasharray="${(len - gap).toFixed(2)} ${(c - len + gap).toFixed(2)}" stroke-dashoffset="${(-off).toFixed(2)}" transform="rotate(-90 100 100)"/>`;
+    off += len;
+  }
+  return `<svg width="${size}" height="${size}" viewBox="0 0 200 200" style="animation:pop .5s ease">${segs}</svg>`;
+}
+function dailyBars(ym, st) {
+  const n = dim(ym), vals = Array(n).fill(0), t = todayStr();
+  st.exp.filter(r => !r.fixedId).forEach(r => vals[+r.date.slice(8) - 1] += r.amount);
+  const max = Math.max(...vals, 1), W = n * 12, H = 110;
+  let s = '';
+  vals.forEach((v, i) => {
+    const x = i * 12 + 2.5, hgt = v ? Math.max(4, v / max * (H - 14)) : 3, ds = `${ym}-${pad(i + 1)}`;
+    s += `<rect x="${x}" y="${H - hgt}" width="7" height="${hgt}" rx="3.5" fill="${v ? (ds === t ? 'var(--pri-deep)' : 'var(--pri)') : 'var(--pri-soft)'}"><title>${i + 1}日 ${money(v)}</title></rect>`;
+  });
+  const de = daysElapsed(ym);
+  if (de && st.varExp) {
+    const avg = st.varExp / de, y = H - Math.min(1, avg / max) * (H - 14);
+    s += `<line x1="0" x2="${W}" y1="${y}" y2="${y}" stroke="var(--orange)" stroke-width="1.5" stroke-dasharray="4 4"/><text x="${W}" y="${y - 4}" text-anchor="end" font-size="10" fill="var(--orange)">日均 ${fmt(avg)}</text>`;
+  }
+  [1, 5, 10, 15, 20, 25, n].forEach(d => { s += `<text x="${(d - 1) * 12 + 6}" y="${H + 14}" text-anchor="middle" font-size="9.5" fill="var(--muted)">${d}</text>`; });
+  return `<svg class="chart" viewBox="0 -6 ${W} ${H + 22}">${s}</svg>`;
+}
+function trendChart(ym) {
+  const months = Array.from({ length: 6 }, (_, i) => ymAdd(ym, i - 5)).map(m => ({ m, ...monthStats(m) }));
+  const max = Math.max(1, ...months.map(x => Math.max(x.income, x.expense)));
+  const W = 330, H = 130, gw = W / 6; let s = '';
+  months.forEach((x, i) => {
+    const cx = i * gw + gw / 2, hi = x.income / max * (H - 26), he = x.expense / max * (H - 26);
+    s += `<rect x="${cx - 18}" y="${H - hi}" width="16" height="${Math.max(hi, 2)}" rx="5" fill="#7EDDB5"/>`;
+    s += `<rect x="${cx + 2}" y="${H - he}" width="16" height="${Math.max(he, 2)}" rx="5" fill="var(--pri)"/>`;
+    s += `<text x="${cx}" y="${H + 15}" text-anchor="middle" font-size="11" fill="${x.m === ym ? 'var(--pri-deep)' : 'var(--muted)'}">${mLabel(x.m)}</text>`;
+    if (x.income || x.expense) s += `<text x="${cx}" y="${H - Math.max(hi, he) - 6}" text-anchor="middle" font-size="9.5" fill="${x.balance >= 0 ? 'var(--green)' : 'var(--red)'}">${x.balance >= 0 ? '+' : '-'}${compact(Math.abs(x.balance))}</text>`;
+  });
+  return `<svg class="chart" viewBox="0 0 ${W} ${H + 20}">${s}</svg><div class="small muted center" style="margin-top:6px"><span style="color:#3DBE8B">●</span> 收入　<span style="color:var(--pri)">●</span> 支出　數字＝當月結餘</div>`;
+}
+function renderStats() {
+  const ym = ui.month, st = monthStats(ym), type = ui.statsType;
+  const list = type === 'expense' ? st.exp : st.inc, total = sum(list), items = byCat(list, type);
+  let h = header('統計分析', bellGear()) + monthSw();
+  h += `<div class="seg"><button class="${type === 'expense' ? 'on' : ''}" data-act="stype" data-type="expense">支出</button><button class="${type === 'income' ? 'on' : ''}" data-act="stype" data-type="income">收入</button></div>`;
+  h += `<div class="card"><div class="donut-wrap">${donut(items, total)}<div class="donut-center"><span class="t">${type === 'expense' ? '總支出' : '總收入'}</span><span class="v num">${money(total)}</span></div></div>`;
+  h += items.length ? items.map(x => `<div class="legend-row">${ico(x.c)}<div class="mid"><div class="top"><span>${esc(x.c.name)}<span class="pct">${(x.v / total * 100).toFixed(1)}%</span></span><b class="num">${money(x.v)}</b></div><div class="prog thin"><i style="width:${(x.v / items[0].v * 100).toFixed(1)}%;background:${x.c.color}"></i></div></div></div>`).join('')
+    : `<div class="empty">這個月還沒有${type === 'expense' ? '支出' : '收入'}紀錄喔</div>`;
+  h += `</div>`;
+
+  if (type === 'expense') {
+    const ratio = x => x.plan ? x.act / x.plan : -1;
+    const rows = S.cats.expense.map(c => ({ c, plan: catPlan(st, c.id), act: catActual(st, c.id) })).filter(x => x.plan || x.act).sort((a, b) => ratio(b) - ratio(a) || b.act - a.act);
+    h += `<div class="card"><div class="card-t">🎯 <span class="grow thick">各分類 預計 vs 實際</span><button class="more" data-act="tab" data-tab="plan">調整</button></div>`;
+    h += rows.length ? rows.map(x => {
+      const p = x.plan ? x.act / x.plan : 0, d = x.plan - x.act;
+      return `<div class="cmp-row"><div class="top">${ico(x.c)}<span class="grow">${esc(x.c.name)}</span><b class="num">${money(x.act)}</b></div>
+        ${x.plan ? `<div class="prog thin ${progCls(p)}"><i style="width:${Math.min(100, p * 100).toFixed(1)}%"></i></div><div class="bot"><span>預計 ${money(x.plan)}・${Math.round(p * 100)}%</span><span class="${d < 0 ? 'neg' : ''}">${d >= 0 ? '還剩 ' + money(d) : '超支 ' + money(-d)}</span></div>` : `<div class="bot"><span>沒有設定預計支出</span></div>`}</div>`;
+    }).join('') : `<div class="empty">還沒有資料</div>`;
+    h += `</div>`;
+    h += `<div class="card"><div class="card-t">📆 <span class="grow thick">每日花費</span><span class="small muted">不含固定支出</span></div>${dailyBars(ym, st)}</div>`;
+  }
+  h += `<div class="card"><div class="card-t">📈 <span class="grow thick">近 6 個月收支</span></div>${trendChart(ym)}</div>`;
+  const de = daysElapsed(ym), big = st.exp.slice().sort((a, b) => b.amount - a.amount)[0];
+  h += `<div class="card"><div class="card-t">🔎 <span class="grow thick">本月小結</span></div>
+    <div class="kv"><span>日均花費（不含固定）</span><b class="num">${de ? money(st.varExp / de) : '-'}</b></div>
+    <div class="kv"><span>最大一筆</span><b>${big ? `${cat('expense', big.catId).emoji} ${esc(big.note || cat('expense', big.catId).name)} ${money(big.amount)}` : '-'}</b></div>
+    <div class="kv"><span>記帳筆數</span><b class="num">${st.recs.length} 筆</b></div>
+    <div class="kv"><span>有記帳的天數</span><b class="num">${new Set(st.recs.map(r => r.date)).size} 天</b></div>
+    <div class="kv"><span>固定支出 / 變動支出</span><b class="num">${money(st.expense - st.varExp)} / ${money(st.varExp)}</b></div></div>`;
+  return h;
+}
+
+/* ---------------- 計畫 ---------------- */
+function formulaHTML(st) {
+  return `<div class="formula">
+    <div class="fbox">💰 預計收入<b class="num">${money(st.plannedInc)}</b></div><span class="op">−</span>
+    <div class="fbox">📌 固定支出<b class="num">${money(st.fixedExp)}</b></div><span class="op">−</span>
+    <div class="fbox">🎯 預計花費<b class="num">${money(st.budgetTotal)}</b></div><span class="op">=</span>
+    <div class="fbox res">🐷 預計結餘<b class="num">${money(st.plannedBal)}</b></div></div>`;
+}
+function renderPlan() {
+  const ym = ui.month, st = monthStats(ym), prev = monthStats(ymAdd(ym, -1));
+  let h = header('每月計畫', bellGear()) + monthSw();
+  h += `<div class="card"><div class="card-t">✨ <span class="grow thick">${mLabel(ym)}預計結餘</span></div><div id="plan-formula">${formulaHTML(st)}</div></div>`;
+
+  h += `<div class="card"><div class="card-t">💰 <span class="grow thick">每月固定收入</span><span class="small muted">${money(st.fixedInc)}</span></div>`;
+  h += st.fxI.length ? st.fxI.map(f => fixedRow(f, ym)).join('') : `<div class="small muted" style="padding:2px 4px">薪水、零用錢這類每個月固定進來的錢</div>`;
+  h += `<button class="add-line" data-act="fxnew" data-type="income">＋ 新增固定收入</button></div>`;
+
+  h += `<div class="card"><div class="card-t">📌 <span class="grow thick">每月固定支出</span><span class="small muted">${money(st.fixedExp)}</span></div>`;
+  h += st.fxE.length ? st.fxE.map(f => fixedRow(f, ym)).join('') : `<div class="small muted" style="padding:2px 4px">房租、電話費、保險、訂閱…每個月都要付的</div>`;
+  h += `<button class="add-line" data-act="fxnew" data-type="expense">＋ 新增固定支出</button>`;
+  if (st.fxE.length) h += `<button class="btn ghost block" data-act="cal-add" data-kind="bills" style="margin-top:8px">📅 把繳費日加到 iPhone 行事曆提醒</button>`;
+  const inactive = S.fixed.filter(f => !f.active);
+  if (inactive.length) h += `<div class="small muted" style="margin-top:10px">已停用：${inactive.map(f => `<a data-act="fxedit" data-id="${f.id}" style="color:var(--pri-deep);text-decoration:underline">${esc(f.name)}</a>`).join('、')}</div>`;
+  h += `</div>`;
+
+  h += `<div class="card"><div class="card-t">🎯 <span class="grow thick">預計支出（每個分類想花多少）</span></div>
+    <div class="small muted" style="margin:-4px 2px 8px;line-height:1.5">填「變動花費」的預算就好，固定支出會自動算進去。這個月的設定會沿用到之後的月份。</div>`;
+  h += S.cats.expense.map(c => {
+    const v = +st.budget[c.id] || 0, fx = st.fxE.filter(f => f.catId === c.id).reduce((a, f) => a + f.amount, 0), last = catActual(prev, c.id);
+    const sub = [fx ? `固定 ${money(fx)}` : '', `上月花 ${money(last)}`].filter(Boolean).join('・');
+    return `<div class="bud">${ico(c)}<div class="mid"><div class="nm">${esc(c.name)}</div><div class="sub">${sub}</div></div><input type="text" inputmode="numeric" pattern="[0-9]*" placeholder="0" data-bud="${c.id}" value="${v || ''}" aria-label="${esc(c.name)}預計支出"></div>`;
+  }).join('');
+  h += `<div class="kv" style="margin-top:8px;font-size:15px"><span>預計花費合計</span><b class="num" id="bud-total">${money(st.budgetTotal)}</b></div></div>`;
+  return h;
+}
+
+/* ---------------- 記一筆 ---------------- */
+let E = null;
+function openEntry(o = {}) {
+  const r = o.id ? S.records.find(x => x.id === o.id) : null;
+  if (o.id && !r) { toast('找不到這筆紀錄'); return; }
+  const type = r ? r.type : (o.type || 'expense');
+  E = r ? { id: r.id, type: r.type, expr: String(r.amount), catId: r.catId, date: r.date, note: r.note || '', fixedId: r.fixedId }
+    : { type, expr: '', catId: S.meta.lastCat[type] || S.cats[type][0].id, date: o.date || todayStr(), note: '' };
+  if (!S.cats[E.type].some(c => c.id === E.catId)) E.catId = S.cats[E.type][0].id;
+  openSheet('entry', entryHTML, 'entry');
+  updateAmount();
+}
+function evalExpr(x) { const m = x.match(/[+-]?\d+/g); return m ? m.reduce((a, t) => a + Number(t), 0) : 0; }
+function dateChip(d) { const t = todayStr(); return d === t ? `今天 ${dayShort(d)}` : d === addDays(t, -1) ? `昨天 ${dayShort(d)}` : `${dayShort(d)}（${WD[parseD(d).getDay()]}）`; }
+function noteChips() {
+  const recent = [...new Set(sortRecs(S.records.filter(r => r.type === E.type && r.catId === E.catId && r.note)).map(r => r.note))].slice(0, 6);
+  const all = [...new Set([...recent, ...(NOTE_HINTS[E.catId] || [])])].slice(0, 9);
+  return all.map(n => `<button data-act="enote" data-n="${esc(n)}">${esc(n)}</button>`).join('');
+}
+function entryHTML() {
+  const c = cat(E.type, E.catId);
+  const keys = ['1', '2', '3', '⌫', '4', '5', '6', '+', '7', '8', '9', '-', 'C', '0', '00'];
+  return `<div class="sheet-h"><div class="seg inline" style="flex:1">
+      <button class="${E.type === 'expense' ? 'on' : ''}" data-act="etype" data-type="expense">💸 支出</button>
+      <button class="${E.type === 'income' ? 'on' : ''}" data-act="etype" data-type="income">💰 收入</button></div>
+      <button class="x-btn" data-act="close" aria-label="關閉">✕</button></div>
+    <div class="amount-box" id="e-amtbox"><span id="e-ico">${ico(c)}</span><div class="mid"><div class="expr" id="e-expr"></div><div class="amt num ${E.type === 'expense' ? 'exp' : 'inc'}" id="e-amt">$0</div></div></div>
+    <div class="cat-grid" id="e-cats">${S.cats[E.type].map(x => `<button class="cat-b ${x.id === E.catId ? 'on' : ''}" data-act="ecat" data-id="${x.id}">${ico(x)}<span>${esc(x.name)}</span></button>`).join('')}
+      <button class="cat-b" data-act="catmgr" data-type="${E.type}"><span class="cat-ico" style="background:var(--pri-softer)">⚙️</span><span>編輯分類</span></button></div>
+    <div class="entry-row"><label class="date-chip">📅 <span id="e-date">${dateChip(E.date)}</span><input type="date" id="e-datein" value="${E.date}"></label>
+      <input class="note-in" id="e-note" placeholder="📝 備註（可不填）" value="${esc(E.note)}" maxlength="40" enterkeyhint="done"></div>
+    <div class="note-chips" id="e-chips">${noteChips()}</div>
+    <div class="keypad">${keys.map(k => `<button class="${'+-⌫C'.includes(k) ? 'op' : ''}" data-act="key" data-k="${k}">${{ '-': '−', '+': '＋' }[k] || k}</button>`).join('')}<button class="ok" data-act="esave">${E.id ? '儲存' : '完成'} ✓</button></div>
+    ${E.id ? `<button class="del-link" data-act="edel">🗑️ 刪除這筆紀錄</button>` : ''}`;
+}
+function updateAmount() {
+  const v = evalExpr(E.expr);
+  const ex = $('#e-expr'), am = $('#e-amt'); if (!am) return;
+  ex.textContent = /[+-]/.test(E.expr) ? E.expr.replace(/-/g, ' − ').replace(/\+/g, ' ＋ ') : '';
+  am.textContent = '$' + fmt(v);
+}
+function keyPress(k) {
+  let x = E.expr;
+  if (k === 'C') x = '';
+  else if (k === '⌫') x = x.slice(0, -1);
+  else if (k === '+' || k === '-') { if (!x) return; x = /[+-]$/.test(x) ? x.slice(0, -1) + k : x + k; }
+  else if (k === '00') { if (!x || /[+-]$/.test(x) || /(^|[+-])0$/.test(x)) return; x += '00'; }
+  else { x = /(^|[+-])0$/.test(x) ? x.slice(0, -1) + k : x + k; }
+  if (x.split(/[+-]/).some(p => p.length > 7)) { toast('金額太大了啦 😳'); return; }
+  E.expr = x; updateAmount();
+}
+function saveEntry() {
+  const amt = evalExpr(E.expr);
+  const box = $('#e-amtbox');
+  if (amt <= 0) { box.animate([{ transform: 'translateX(0)' }, { transform: 'translateX(-8px)' }, { transform: 'translateX(8px)' }, { transform: 'translateX(0)' }], { duration: 280 }); toast('先輸入金額喔 🐷'); return; }
+  E.note = $('#e-note').value.trim();
+  const ym = E.date.slice(0, 7);
+  const before = monthStats(ym);
+  const c = cat(E.type, E.catId);
+  if (E.id) {
+    const r = S.records.find(x => x.id === E.id);
+    Object.assign(r, { type: E.type, amount: amt, catId: E.catId, date: E.date, note: E.note });
+  } else addRecordRaw({ type: E.type, amount: amt, catId: E.catId, date: E.date, note: E.note });
+  S.meta.lastCat[E.type] = E.catId;
+  save();
+  const wasEdit = !!E.id, type = E.type;
+  closeLayer(sheets.entry && sheets.entry.ov);
+  burst();
+  toast(`${c.emoji} ${wasEdit ? '修改好囉！' : (type === 'expense' ? '記好囉！' : '進帳囉～')} ${money(amt)}`);
+  if (type === 'expense') budgetCheck(before, monthStats(ym), E.catId, ym);
+  if (ui.tab === 'cal') ui.selDay = E.date;
+  render();
+}
+function deleteEntry() {
+  confirmBox('刪除這筆紀錄？', '刪掉就找不回來囉', '刪除', () => {
+    S.records = S.records.filter(r => r.id !== E.id);
+    save(); closeLayer(sheets.entry && sheets.entry.ov); toast('🗑️ 已刪除'); render();
+  }, true);
+}
+
+/* ---------------- 固定收支 編輯 ---------------- */
+let F = null;
+function openFixedEdit(id, type = 'expense') {
+  const f = id ? S.fixed.find(x => x.id === id) : null;
+  F = f ? { ...f } : { type, name: '', amount: 0, catId: type === 'expense' ? 'home' : 'salary', day: 5, auto: true, active: true };
+  if (!S.cats[F.type].some(c => c.id === F.catId)) F.catId = S.cats[F.type][0].id;
+  openSheet('fixed', fixedHTML);
+}
+function fixedHTML() {
+  const isNew = !F.id, inc = F.type === 'income';
+  const days = Array.from({ length: 28 }, (_, i) => i + 1);
+  return `<div class="sheet-h"><h2 class="sticker">${wob((isNew ? '新增' : '編輯') + '固定' + (inc ? '收入' : '支出'))}</h2><button class="x-btn" data-act="close">✕</button></div>
+    ${isNew ? `<div class="seg"><button class="${!inc ? 'on' : ''}" data-act="fetype" data-type="expense">固定支出</button><button class="${inc ? 'on' : ''}" data-act="fetype" data-type="income">固定收入</button></div>` : ''}
+    <div class="field"><label>名稱</label><input id="fe-name" value="${esc(F.name)}" placeholder="${inc ? '例如：薪水' : '例如：房租、電話費、Netflix'}" maxlength="20"></div>
+    <div class="field"><label>每月金額</label><input id="fe-amt" type="text" inputmode="numeric" pattern="[0-9]*" value="${F.amount || ''}" placeholder="0"></div>
+    <div class="field"><label>分類</label><div class="mini-cats">${S.cats[F.type].map(c => `<button class="${c.id === F.catId ? 'on' : ''}" data-act="fecat" data-id="${c.id}">${c.emoji} ${esc(c.name)}</button>`).join('')}</div></div>
+    <div class="field"><label>每個月幾號${inc ? '入帳' : '要繳'}</label><div class="day-grid">${days.map(d => `<button class="${F.day === d ? 'on' : ''}" data-act="feday" data-d="${d}">${d}</button>`).join('')}<button class="wide ${F.day === -1 ? 'on' : ''}" data-act="feday" data-d="-1">月底</button></div></div>
+    <div class="card" style="padding:4px 14px">
+      <div class="sw-row"><div class="mid"><div class="nm">到期自動記帳</div><div class="sub">到了那天自動幫你記一筆，不用手動按</div></div><button class="switch ${F.auto ? 'on' : ''}" data-act="fesw" data-k="auto" aria-label="自動記帳"></button></div>
+      ${isNew ? '' : `<div class="sw-row"><div class="mid"><div class="nm">啟用中</div><div class="sub">不用了（例如解約）就關掉，過去的紀錄會保留</div></div><button class="switch ${F.active ? 'on' : ''}" data-act="fesw" data-k="active" aria-label="啟用"></button></div>`}
+    </div>
+    <button class="btn block" data-act="fesave">${isNew ? '新增' : '儲存'} ✓</button>
+    ${!isNew && !inc ? `<button class="btn ghost block" data-act="cal-add" data-kind="bill" data-id="${F.id}" style="margin-top:8px">📅 加到 iPhone 行事曆提醒</button>` : ''}
+    ${isNew ? '' : `<button class="del-link" data-act="fedel">🗑️ 刪除這個項目</button>`}`;
+}
+function keepFixedInputs() { const n = $('#fe-name'), a = $('#fe-amt'); if (n) F.name = n.value; if (a) F.amount = +a.value.replace(/\D/g, '') || 0; }
+function saveFixed() {
+  keepFixedInputs();
+  F.name = F.name.trim();
+  if (!F.name) { toast('幫它取個名字吧 ✏️'); return; }
+  if (!(F.amount > 0)) { toast('金額要大於 0 喔'); return; }
+  if (F.id) {
+    const f = S.fixed.find(x => x.id === F.id);
+    if (f.active && !F.active) F.endYm = curYm();
+    if (!f.active && F.active) delete F.endYm;
+    Object.assign(f, F);
+  } else S.fixed.push({ ...F, id: uid(), created: todayStr(), paid: {} });
+  const isNew = !F.id;
+  save(); processFixed(); closeLayer(sheets.fixed && sheets.fixed.ov);
+  toast(isNew ? '📌 新增好囉！' : '✏️ 修改好囉！');
+  render();
+}
+function deleteFixed() {
+  confirmBox('刪除這個固定項目？', '過去的紀錄會保留，但計畫裡就不會再出現了。<br>只是暫時不用的話，可以關掉「啟用中」就好喔！', '刪除', () => {
+    S.fixed = S.fixed.filter(f => f.id !== F.id); save(); closeLayer(sheets.fixed && sheets.fixed.ov); toast('🗑️ 已刪除'); render();
+  }, true);
+}
+
+/* ---------------- 通知中心 ---------------- */
+function noticeHTML() {
+  const ago = t => { const m = Math.floor((Date.now() - t) / 60000); return m < 1 ? '剛剛' : m < 60 ? `${m} 分鐘前` : m < 1440 ? `${Math.floor(m / 60)} 小時前` : `${Math.floor(m / 1440)} 天前`; };
+  return `<div class="sheet-h"><h2 class="sticker">${wob('通知')}</h2><button class="x-btn" data-act="close">✕</button></div>
+    <div class="card">${S.notices.length ? S.notices.map(n => `<div class="notice ${n.read ? '' : 'unread'}" data-act="ngo" data-go="${esc(n.go || '')}"><div class="ni">${n.icon}</div><div><div class="nt">${esc(n.title)}</div><div class="nb">${esc(n.body)}</div><div class="tm">${ago(n.time)}</div></div></div>`).join('')
+      : `<div class="empty">${pig('happy', 70)}目前沒有通知～</div>`}</div>
+    <button class="btn ghost block" data-act="settings">🔔 通知設定</button>`;
+}
+function openNotices() {
+  openSheet('notices', noticeHTML);
+  setTimeout(() => { S.notices.forEach(n => n.read = true); save(); if (ui.tab) render(); }, 400);
+}
+
+/* ---------------- 設定 ---------------- */
+function swRow(k, name, sub, extra = '') {
+  return `<div class="sw-row"><div class="mid"><div class="nm">${name}</div><div class="sub">${sub}</div></div>${extra}<button class="switch ${S.settings[k] ? 'on' : ''}" data-act="set" data-k="${k}" aria-label="${name}"></button></div>`;
+}
+function settingsHTML() {
+  const s = S.settings;
+  const perm = 'Notification' in window ? Notification.permission : 'unsupported';
+  return `<div class="sheet-h"><h2 class="sticker">${wob('設定')}</h2><button class="x-btn" data-act="close">✕</button></div>
+  <div class="sec-t">🔔 通知提醒</div>
+  <div class="card" style="padding:4px 14px">
+    <div class="sw-row"><div class="mid"><div class="nm">App 通知</div><div class="sub">${perm === 'granted' && s.sysNotify ? '已開啟 ✓' : perm === 'denied' ? '通知被封鎖了，請到 iPhone 設定 → 通知 → 寶貝記帳 打開' : perm === 'unsupported' ? 'iPhone 要先「加入主畫面」再從主畫面打開，才能開通知（iOS 16.4 以上）' : '打開 App 時跳出預算、繳費等通知'}</div></div><button class="switch ${s.sysNotify && perm === 'granted' ? 'on' : ''}" data-act="notifyperm" aria-label="App 通知"></button></div>
+    ${swRow('dailyRemind', '每天提醒記帳', '時間到還沒記帳就提醒你', `<input type="time" id="set-time" value="${s.remindTime}">`)}
+    ${s.dailyRemind ? `<button class="btn ghost block" data-act="cal-add" data-kind="daily" style="margin:0 0 12px">📅 加到 iPhone 行事曆（每天準時跳通知）</button>` : ''}
+    ${swRow('billRemind', '固定支出繳費提醒', '繳費日前提醒你', `<select id="set-lead">${[0, 1, 2, 3, 5].map(d => `<option value="${d}" ${+s.leadDays === d ? 'selected' : ''}>${d ? `前${d}天` : '當天'}</option>`).join('')}</select>`)}
+    ${s.billRemind ? `<button class="btn ghost block" data-act="cal-add" data-kind="bills" style="margin:0 0 12px">📅 把繳費日加到 iPhone 行事曆</button>` : ''}
+    ${swRow('budgetRemind', '預算快超支提醒', '分類或整月花到這個比例就提醒', `<select id="set-pct">${[70, 80, 90].map(p => `<option value="${p}" ${+s.alertPct === p ? 'selected' : ''}>${p}%</option>`).join('')}</select>`)}
+    ${swRow('monthReport', '月底結算報告', '月底提醒＋新月份第一次打開時送上成績單')}
+    ${s.monthReport ? `<button class="btn ghost block" data-act="cal-add" data-kind="report" style="margin:0 0 12px">📅 把月底結算加到 iPhone 行事曆</button>` : ''}
+  </div>
+  <div class="small muted" style="margin:-4px 6px 4px;line-height:1.6">💡 網頁 App 關著的時候沒辦法自己跳通知，所以「準時提醒」是加到 iPhone 內建行事曆，時間到行事曆就會跳通知；打開 App 時的預算、繳費提醒則由 App 直接通知。</div>
+  <button class="btn ghost block" data-act="testnotify" style="margin-top:8px">🐷 試發一則通知</button>
+
+  <div class="sec-t">🎨 字體</div>
+  <div class="opt-grid">${FONTS.map(f => `<button class="opt ${s.font === f.id ? 'on' : ''}" data-act="font" data-id="${f.id}"><span class="fp" style="font-family:'${f.family}','Huninn'">寶貝記帳 $520</span><span class="fn">${f.name}・${f.desc}</span></button>`).join('')}</div>
+  <div class="sec-t">🌈 主題色</div>
+  <div class="card"><div class="swatches">${THEMES.map(t => `<button class="swatch ${s.theme === t.id ? 'on' : ''}" style="background:${t.color}" data-act="theme" data-id="${t.id}" aria-label="${t.name}"></button>`).join('')}</div></div>
+
+  <div class="sec-t">🏷️ 分類</div>
+  <button class="btn ghost block" data-act="catmgr" data-type="expense">編輯支出 / 收入分類</button>
+
+  <div class="sec-t">💾 資料備份</div>
+  <div class="card" style="padding:12px">
+    <div class="small muted" style="margin-bottom:10px;line-height:1.6">資料只存在這支手機裡。換手機或清除 Safari 資料前，記得先匯出備份檔（可以傳到 LINE 記事本或存到「檔案」）。</div>
+    <div class="btn-row" style="margin-bottom:8px"><button class="btn ghost" data-act="export">📤 匯出備份</button><button class="btn ghost" data-act="import">📥 匯入備份</button></div>
+    <button class="btn ghost block" data-act="csv">📊 匯出 Excel（CSV）</button>
+    <input type="file" id="import-file" accept=".json,application/json" hidden>
+  </div>
+  <div class="sec-t">📲 其他</div>
+  <div class="btn-row" style="margin-bottom:8px"><button class="btn ghost" data-act="install">加到主畫面教學</button><button class="btn ghost" data-act="welcome">使用說明</button></div>
+  <button class="btn danger block" data-act="wipe">清除全部資料</button>
+  <div class="center small muted" style="margin:16px 0 4px">寶貝記帳 v${VERSION}・用愛記帳 💗</div>`;
+}
+function openSettings() { FONTS.forEach(loadFont); openSheet('settings', settingsHTML); }
+function applyLook() {
+  const f = fontOf(S.settings.font); loadFont(f);
+  document.body.style.setProperty('--font', `'${f.family}'`); document.body.style.setProperty('--thick', f.thick);
+  document.body.dataset.font = f.id; document.body.dataset.theme = S.settings.theme; const m = $('meta[name="theme-color"]'); if (m) m.content = getComputedStyle(document.body).getPropertyValue('--bg').trim() || '#FFF7FA'; }
+async function toggleNotifyPerm() {
+  if (S.settings.sysNotify && 'Notification' in window && Notification.permission === 'granted') { S.settings.sysNotify = false; save(); refreshSheet('settings'); return; }
+  if (!('Notification' in window)) { openInstall(); toast('要先加到主畫面才能開通知喔'); return; }
+  const p = await Notification.requestPermission();
+  if (p === 'granted') { S.settings.sysNotify = true; save(); sysNotify('通知開啟成功 🎉', '寶貝豬會在預算快超支、要繳費的時候提醒你～', 'hello'); toast('🔔 通知開好囉！'); }
+  else toast('沒有開啟通知權限 🥺');
+  refreshSheet('settings');
+}
+function testNotify() {
+  const ok = S.settings.sysNotify && 'Notification' in window && Notification.permission === 'granted';
+  pushNotice('🐷', '這是一則測試通知', '寶貝豬正在幫你顧荷包喔～', true, '', '');
+  toast(ok ? '🔔 已送出測試通知' : '🔔 已放進通知中心（App 通知還沒開）');
+}
+
+/* ---------------- 分類管理 ---------------- */
+let CM = { type: 'expense' }, CE = null;
+function catMgrHTML() {
+  const list = S.cats[CM.type];
+  return `<div class="sheet-h"><h2 class="sticker">${wob('分類管理')}</h2><button class="x-btn" data-act="close">✕</button></div>
+    <div class="seg"><button class="${CM.type === 'expense' ? 'on' : ''}" data-act="cmtype" data-type="expense">支出分類</button><button class="${CM.type === 'income' ? 'on' : ''}" data-act="cmtype" data-type="income">收入分類</button></div>
+    <div class="card">${list.map((c, i) => `<div class="bud">${ico(c)}<div class="mid"><div class="nm">${esc(c.name)}</div></div>
+      <button class="icon-btn" style="width:34px;height:34px;font-size:13px;box-shadow:none;background:var(--pri-softer)" data-act="cmmove" data-i="${i}" data-d="-1" ${i === 0 ? 'disabled style="opacity:.3"' : ''}>▲</button>
+      <button class="icon-btn" style="width:34px;height:34px;font-size:13px;box-shadow:none;background:var(--pri-softer)" data-act="cmmove" data-i="${i}" data-d="1">▼</button>
+      <button class="icon-btn" style="width:34px;height:34px;font-size:15px;box-shadow:none;background:var(--pri-softer)" data-act="cmedit" data-id="${c.id}">✏️</button></div>`).join('')}
+      <button class="add-line" data-act="cmedit" data-id="">＋ 新增分類</button></div>`;
+}
+function openCatMgr(type) { CM.type = type || 'expense'; openSheet('catmgr', catMgrHTML); }
+function openCatEdit(id) {
+  const c = id ? S.cats[CM.type].find(x => x.id === id) : null;
+  CE = c ? { ...c } : { id: '', name: '', emoji: '🌸', color: COLORS[S.cats[CM.type].length % COLORS.length] };
+  openSheet('catedit', catEditHTML);
+}
+function catEditHTML() {
+  const locked = CE.id === fallbackId(CM.type);
+  return `<div class="sheet-h"><h2 class="sticker">${wob((CE.id ? '編輯' : '新增') + '分類')}</h2><button class="x-btn" data-act="close">✕</button></div>
+    <div class="center" style="margin-bottom:12px"><span class="cat-ico" style="background:${CE.color}45;width:70px;height:70px;font-size:36px;border-radius:24px;margin:0 auto" id="ce-prev">${CE.emoji}</span></div>
+    <div class="field"><label>名稱</label><input id="ce-name" value="${esc(CE.name)}" maxlength="6" placeholder="例如：寵物"></div>
+    <div class="field"><label>圖示</label><div class="card" style="padding:8px"><div class="emoji-grid">${EMOJIS.map(e => `<button class="${CE.emoji === e ? 'on' : ''}" data-act="ceemoji" data-e="${e}">${e}</button>`).join('')}</div></div></div>
+    <div class="field"><label>顏色</label><div class="swatches">${COLORS.map(c => `<button class="swatch ${CE.color === c ? 'on' : ''}" style="background:${c}" data-act="cecolor" data-c="${c}"></button>`).join('')}</div></div>
+    <button class="btn block" data-act="cesave">儲存 ✓</button>
+    ${CE.id && !locked ? `<button class="del-link" data-act="cedel">🗑️ 刪除這個分類</button>` : ''}`;
+}
+function saveCat() {
+  CE.name = ($('#ce-name').value || '').trim();
+  if (!CE.name) { toast('幫分類取個名字吧'); return; }
+  const list = S.cats[CM.type];
+  if (CE.id) Object.assign(list.find(c => c.id === CE.id), CE);
+  else { CE.id = 'c' + uid(); const oi = list.findIndex(c => c.id === fallbackId(CM.type)); oi >= 0 ? list.splice(oi, 0, CE) : list.push(CE); }
+  save(); closeLayer(sheets.catedit && sheets.catedit.ov); refreshSheet('catmgr'); refreshEntryCats(); render(); toast('🏷️ 分類儲存好囉');
+}
+function deleteCat() {
+  const n = S.records.filter(r => r.type === CM.type && r.catId === CE.id).length;
+  confirmBox(`刪除「${CE.name}」？`, n ? `有 ${n} 筆紀錄用這個分類，刪除後會移到「其他」。` : '確定要刪除嗎？', '刪除', () => {
+    const fb = fallbackId(CM.type);
+    S.records.forEach(r => { if (r.type === CM.type && r.catId === CE.id) r.catId = fb; });
+    S.fixed.forEach(f => { if (f.type === CM.type && f.catId === CE.id) f.catId = fb; });
+    Object.values(S.budgets).forEach(b => delete b[CE.id]);
+    S.cats[CM.type] = S.cats[CM.type].filter(c => c.id !== CE.id);
+    if (S.meta.lastCat[CM.type] === CE.id) S.meta.lastCat[CM.type] = S.cats[CM.type][0].id;
+    save(); closeLayer(sheets.catedit && sheets.catedit.ov); refreshSheet('catmgr'); refreshEntryCats(); render();
+  }, true);
+}
+function refreshEntryCats() {
+  if (!sheets.entry || !E) return;
+  if (!S.cats[E.type].some(c => c.id === E.catId)) E.catId = S.cats[E.type][0].id;
+  E.note = $('#e-note') ? $('#e-note').value : E.note;
+  refreshSheet('entry'); updateAmount();
+}
+
+/* ---------------- 月報 ---------------- */
+function showReport(ym) {
+  const st = monthStats(ym), pv = monthStats(ymAdd(ym, -1));
+  const top = byCat(st.exp, 'expense').slice(0, 3);
+  const good = st.balance >= 0;
+  let cmp = '';
+  if (pv.expense > 0) { const d = (st.expense - pv.expense) / pv.expense * 100; cmp = `<div class="small" style="margin-bottom:12px">比上個月${d <= 0 ? '<b class="pos">少花了 ' + Math.abs(d).toFixed(0) + '%</b> 👏' : '<b class="neg">多花了 ' + d.toFixed(0) + '%</b>'}</div>`; }
+  let plan = '';
+  if (st.plannedExp > 0) { const d = st.plannedExp - st.expense; plan = `<div class="small" style="margin-bottom:6px">預計支出 ${money(st.plannedExp)}，${d >= 0 ? `<b class="pos">省下 ${money(d)}</b>` : `<b class="neg">超支 ${money(-d)}</b>`}</div>`; }
+  openModal(`${pig(good ? 'wow' : 'cry', 104)}<h3 class="sticker">${wob(ymLabel(ym) + '成績單')}</h3>
+    <div class="report-grid"><div>收入<b class="num pos">${money(st.income)}</b></div><div>支出<b class="num neg">${money(st.expense)}</b></div><div>結餘<b class="num">${money(st.balance)}</b></div></div>
+    ${plan}${cmp}
+    ${top.length ? `<div class="rank">${top.map((x, i) => `<div class="legend-row">${ico(x.c)}<div class="mid"><div class="top" style="margin:0"><span>${['🥇', '🥈', '🥉'][i]} ${esc(x.c.name)}</span><b class="num">${money(x.v)}</b></div></div></div>`).join('')}</div>` : ''}
+    <p>${good ? `這個月存下 ${money(st.balance)}，你是存錢小天才 🎉` : `這個月透支了 ${money(-st.balance)}，下個月一起加油 💪`}</p>
+    <div class="btn-row"><button class="btn ghost" data-act="close">關閉</button><button class="btn" data-act="seereport" data-ym="${ym}">看詳細統計</button></div>`);
+}
+
+/* ---------------- 說明 / 安裝 ---------------- */
+function openWelcome() {
+  openModal(`${pig('wow', 110)}<h3 class="sticker">${wob('歡迎來到寶貝記帳！')}</h3>
+    <ul class="steps">
+      <li><span class="n">1</span><span>按下方粉紅色 <b>＋</b>，選分類、輸入金額就記好一筆</span></li>
+      <li><span class="n">2</span><span>到 <b>📝 計畫</b> 設定每月收入、固定支出、每個分類的預計支出</span></li>
+      <li><span class="n">3</span><span>按右上角 <b>⚙️</b> 打開通知、把提醒加到行事曆</span></li>
+      <li><span class="n">4</span><span>用 Safari 把我 <b>加入主畫面</b>，就像真的 App 一樣 📲</span></li>
+    </ul>
+    <div class="btn-row"><button class="btn ghost" data-act="close">先逛逛</button><button class="btn" data-act="startplan">開始設定 ✨</button></div>`);
+}
+function openInstall() {
+  openModal(`<div style="font-size:46px">📲</div><h3 class="sticker">${wob('加到主畫面')}</h3>
+    <ul class="steps">
+      <li><span class="n">1</span><span>用 <b>Safari</b> 打開寶貝記帳的網址</span></li>
+      <li><span class="n">2</span><span>點下方的 <b>分享按鈕</b>（方框加向上箭頭 ⬆️）</span></li>
+      <li><span class="n">3</span><span>往下滑，點 <b>「加入主畫面」</b></span></li>
+      <li><span class="n">4</span><span>之後從主畫面的 🐷 圖示打開，就能全螢幕使用、開啟通知，資料也比較不會被清掉</span></li>
+    </ul>
+    <div class="btn-row"><button class="btn ghost" data-act="hideinstall">不要再提醒</button><button class="btn" data-act="close">好的</button></div>`);
+}
+
+/* ---------------- 備份 ---------------- */
+async function shareOrDownload(name, text, mime) {
+  const file = new File([text], name, { type: mime });
+  if (isIOS() && navigator.canShare && navigator.canShare({ files: [file] })) {
+    try { await navigator.share({ files: [file], title: name }); return; } catch (e) { if (e.name === 'AbortError') return; }
+  }
+  const url = URL.createObjectURL(file);
+  const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+function exportJSON() { shareOrDownload(`寶貝記帳備份-${todayStr().replace(/-/g, '')}.json`, JSON.stringify(S, null, 1), 'application/json'); }
+function exportCSV() {
+  const fxName = id => (S.fixed.find(f => f.id === id) || {}).name || '固定';
+  const q = s => `"${String(s).replace(/"/g, '""')}"`;
+  const rows = [['日期', '類型', '分類', '金額', '備註', '固定項目']].concat(
+    S.records.slice().sort((a, b) => a.date.localeCompare(b.date)).map(r => [r.date, r.type === 'expense' ? '支出' : '收入', cat(r.type, r.catId).name, r.amount, r.note, r.fixedId ? fxName(r.fixedId) : '']));
+  shareOrDownload(`寶貝記帳-${todayStr().replace(/-/g, '')}.csv`, '\uFEFF' + rows.map(r => r.map(q).join(',')).join('\r\n'), 'text/csv');
+}
+function importJSON(file) {
+  const rd = new FileReader();
+  rd.onload = () => {
+    let obj;
+    try { obj = JSON.parse(rd.result); } catch (e) { toast('😵 這不是寶貝記帳的備份檔'); return; }
+    if (!obj || !Array.isArray(obj.records) || !obj.cats) { toast('😵 這不是寶貝記帳的備份檔'); return; }
+    confirmBox('匯入備份？', `備份裡有 ${obj.records.length} 筆紀錄。<br>匯入後會<b>取代</b>現在手機上的資料喔！`, '匯入', () => {
+      S = migrate(obj); save(); applyLook(); closeLayer(sheets.settings && sheets.settings.ov); render(); toast('📥 匯入成功！');
+    });
+  };
+  rd.readAsText(file);
+}
+function wipeAll() {
+  confirmBox('清除全部資料？', '所有紀錄、固定收支、預算都會被刪掉，沒辦法復原喔！<br>建議先匯出備份。', '全部清除', () => {
+    const keep = S.settings; S = defaultState(); S.settings = keep; S.meta.onboarded = true; save(); closeLayer(sheets.settings && sheets.settings.ov); render(); toast('已清除 🧹');
+  }, true);
+}
+
+/* ---------------- 畫面 ---------------- */
+function render(anim) {
+  const v = $('#view');
+  v.innerHTML = ({ home: renderHome, cal: renderCal, stats: renderStats, plan: renderPlan }[ui.tab])();
+  $$('.tab').forEach(t => t.classList.toggle('on', t.dataset.tab === ui.tab));
+  if (anim) { v.style.animation = 'none'; void v.offsetWidth; v.style.animation = ''; }
+}
+function go(tab) { ui.tab = tab; window.scrollTo(0, 0); render(true); }
+function setMonth(ym) { ui.month = ym; render(true); }
+
+/* ---------------- 事件 ---------------- */
+const A = {
+  tab: el => go(el.dataset.tab),
+  add: el => openEntry({ date: el.dataset.date }),
+  rec: el => openEntry({ id: el.dataset.id }),
+  mprev: () => setMonth(ymAdd(ui.month, -1)),
+  mnext: () => setMonth(ymAdd(ui.month, 1)),
+  mnow: () => setMonth(curYm()),
+  day: el => { ui.selDay = el.dataset.date; render(); },
+  calmode: el => { ui.calMode = el.dataset.mode; render(); },
+  stype: el => { ui.statsType = el.dataset.type; render(); },
+  bell: openNotices,
+  settings: () => { if (sheets.notices) closeLayer(sheets.notices.ov); openSettings(); },
+  close: () => closeLayer(),
+  // 記一筆
+  etype: el => { if (E.type === el.dataset.type) return; E.note = $('#e-note').value; E.type = el.dataset.type; E.catId = S.meta.lastCat[E.type] || S.cats[E.type][0].id; if (!S.cats[E.type].some(c => c.id === E.catId)) E.catId = S.cats[E.type][0].id; refreshSheet('entry'); updateAmount(); },
+  ecat: el => {
+    E.catId = el.dataset.id;
+    $$('#e-cats .cat-b').forEach(b => b.classList.toggle('on', b.dataset.id === E.catId));
+    $('#e-ico').innerHTML = ico(cat(E.type, E.catId)); $('#e-chips').innerHTML = noteChips();
+  },
+  key: el => keyPress(el.dataset.k),
+  enote: el => { const n = $('#e-note'); n.value = el.dataset.n; },
+  esave: saveEntry,
+  edel: deleteEntry,
+  catmgr: el => openCatMgr(el.dataset.type),
+  // 固定
+  fxpay: el => payFixed(el.dataset.id, el.dataset.ym),
+  fxedit: el => openFixedEdit(el.dataset.id),
+  fxnew: el => openFixedEdit(null, el.dataset.type),
+  fetype: el => { keepFixedInputs(); F.type = el.dataset.type; F.catId = F.type === 'expense' ? 'home' : 'salary'; if (!S.cats[F.type].some(c => c.id === F.catId)) F.catId = S.cats[F.type][0].id; refreshSheet('fixed'); },
+  fecat: el => { keepFixedInputs(); F.catId = el.dataset.id; refreshSheet('fixed'); },
+  feday: el => { keepFixedInputs(); F.day = +el.dataset.d; refreshSheet('fixed'); },
+  fesw: el => { keepFixedInputs(); F[el.dataset.k] = !F[el.dataset.k]; refreshSheet('fixed'); },
+  fesave: saveFixed,
+  fedel: deleteFixed,
+  'cal-add': el => addToCalendar(el.dataset.kind, el.dataset.id),
+  // 通知
+  ngo: el => {
+    const g = el.dataset.go; if (!g) return;
+    closeLayer(sheets.notices && sheets.notices.ov);
+    if (g.startsWith('report:')) showReport(g.slice(7));
+    else if (g === 'add') openEntry();
+    else { ui.month = curYm(); go(g); }
+  },
+  // 設定
+  set: el => { const k = el.dataset.k; S.settings[k] = !S.settings[k]; save(); refreshSheet('settings'); },
+  notifyperm: toggleNotifyPerm,
+  testnotify: testNotify,
+  font: el => { S.settings.font = el.dataset.id; save(); applyLook(); refreshSheet('settings'); },
+  theme: el => { S.settings.theme = el.dataset.id; save(); applyLook(); refreshSheet('settings'); },
+  export: exportJSON,
+  csv: exportCSV,
+  import: () => $('#import-file').click(),
+  wipe: wipeAll,
+  install: openInstall,
+  hideinstall: () => { S.meta.hideInstall = true; save(); closeLayer(); render(); },
+  welcome: openWelcome,
+  startplan: () => { closeLayer(); while ($('#layer').children.length) $('#layer').lastElementChild.remove(); document.body.style.overflow = ''; go('plan'); },
+  seereport: el => { closeLayer(); ui.month = el.dataset.ym; ui.statsType = 'expense'; go('stats'); },
+  // 分類
+  cmtype: el => { CM.type = el.dataset.type; refreshSheet('catmgr'); },
+  cmmove: el => { const i = +el.dataset.i, d = +el.dataset.d, l = S.cats[CM.type], j = i + d; if (j < 0 || j >= l.length) return; [l[i], l[j]] = [l[j], l[i]]; save(); refreshSheet('catmgr'); refreshEntryCats(); },
+  cmedit: el => openCatEdit(el.dataset.id),
+  ceemoji: el => { CE.name = $('#ce-name').value; CE.emoji = el.dataset.e; refreshSheet('catedit'); },
+  cecolor: el => { CE.name = $('#ce-name').value; CE.color = el.dataset.c; refreshSheet('catedit'); },
+  cesave: saveCat,
+  cedel: deleteCat,
+};
+document.addEventListener('click', e => {
+  const el = e.target.closest('[data-act]');
+  if (!el || el.disabled) return;
+  const fn = A[el.dataset.act];
+  if (fn) { e.preventDefault(); fn(el, e); }
+});
+document.addEventListener('change', e => {
+  const t = e.target;
+  if (t.id === 'e-datein' && t.value) { E.date = t.value; $('#e-date').textContent = dateChip(E.date); }
+  else if (t.id === 'set-time') { S.settings.remindTime = t.value || '21:00'; save(); }
+  else if (t.id === 'set-lead') { S.settings.leadDays = +t.value; save(); }
+  else if (t.id === 'set-pct') { S.settings.alertPct = +t.value; save(); }
+  else if (t.id === 'import-file' && t.files[0]) { importJSON(t.files[0]); t.value = ''; }
+});
+let budTimer;
+document.addEventListener('input', e => {
+  const t = e.target;
+  if (t.dataset.bud) {
+    const v = +t.value.replace(/\D/g, '') || 0;
+    if (String(v || '') !== t.value) t.value = v || '';
+    setBudget(ui.month, t.dataset.bud, v);
+    clearTimeout(budTimer); budTimer = setTimeout(save, 300);
+    const st = monthStats(ui.month);
+    $('#bud-total').textContent = money(st.budgetTotal);
+    $('#plan-formula').innerHTML = formulaHTML(st);
+  } else if (t.id === 'fe-amt') { t.value = t.value.replace(/\D/g, ''); }
+});
+document.addEventListener('keydown', e => {
+  if (e.target.id === 'e-note' && e.key === 'Enter') { e.preventDefault(); e.target.blur(); }
+  if (e.key === 'Escape') closeLayer();
+});
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible') return;
+  if (S.meta.lastCheck !== todayStr()) { if (ui.month < curYm()) ui.month = curYm(); dailyCheck(); render(); }
+  reminderTick();
+});
+
+/* ---------------- 啟動 ---------------- */
+function init() {
+  applyLook();
+  dailyCheck();
+  render();
+  if (!S.meta.onboarded) { S.meta.onboarded = true; save(); setTimeout(openWelcome, 350); }
+  setInterval(reminderTick, 30000);
+  setTimeout(reminderTick, 1500);
+  if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => { });
+  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
+    navigator.serviceWorker.register('sw.js').catch(e => console.warn('SW', e));
+  }
+}
+init();

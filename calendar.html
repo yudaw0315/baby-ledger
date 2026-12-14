@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>加入行事曆・寶貝記帳</title>
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@chinese-fonts/yozai@3.0.0/dist/Yozai-Bold/result.css">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Huninn&display=swap">
+  <style>
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    body { margin: 0; font-family: 'Yozai', 'Huninn', 'PingFang TC', sans-serif; color: #5A4652; background: #FFF7FA; min-height: 100vh; display: flex; justify-content: center; padding: 28px 18px; }
+    .box { width: 100%; max-width: 420px; text-align: center; }
+    h1 { font-size: 26px; font-weight: normal; color: #FF7EB3; -webkit-text-stroke: .6px #FF7EB3; margin: 8px 0 6px;
+      text-shadow: 2.5px 0 #fff, -2.5px 0 #fff, 0 2.5px #fff, 0 -2.5px #fff, 1.8px 1.8px #fff, -1.8px -1.8px #fff, 1.8px -1.8px #fff, -1.8px 1.8px #fff; }
+    p { color: #A8919D; line-height: 1.6; font-size: 15px; margin: 0 0 14px; }
+    .card { background: #fff; border-radius: 22px; box-shadow: 0 6px 20px rgba(232,85,143,.12); padding: 10px 16px; margin: 14px 0; text-align: left; }
+    .ev { padding: 10px 0; font-size: 15px; }
+    .ev + .ev { border-top: 1.5px dashed #F6E3EB; }
+    .ev small { display: block; color: #A8919D; font-size: 12.5px; margin-top: 2px; }
+    button, a.btn { display: block; width: 100%; border: 0; border-radius: 18px; padding: 15px; font: inherit; font-size: 17px; margin-bottom: 10px; cursor: pointer; text-decoration: none; text-align: center; }
+    .pri { background: linear-gradient(135deg, #FF7EB3, #E8558F); color: #fff; box-shadow: 0 8px 18px rgba(232,85,143,.25); }
+    .ghost { background: #FFF3F8; color: #E8558F; }
+    .tip { font-size: 13px; color: #A8919D; line-height: 1.6; text-align: left; background: #fff; border-radius: 16px; padding: 12px 14px; }
+    .tip b { color: #E8558F; font-weight: normal; }
+  </style>
+</head>
+<body>
+  <div class="box">
+    <div style="font-size:58px">📅</div>
+    <h1>加入 iPhone 行事曆</h1>
+    <p>加好之後，時間到 iPhone 就會跳通知提醒你 🔔</p>
+    <div class="card" id="list"></div>
+    <button class="pri" id="add">📅 加入行事曆</button>
+    <button class="ghost" id="add2">沒反應？試試方法二</button>
+    <button class="ghost" id="share">分享 / 存到「檔案」</button>
+    <button class="ghost" id="copy">複製這頁網址</button>
+    <div class="tip">
+      跳出行事曆畫面後，按右上角 <b>「加入全部」</b> 就完成囉！<br>
+      如果是在主畫面的 App 裡打開，沒有反應的話：按 <b>「複製這頁網址」</b>，打開 <b>Safari</b> 貼上網址前往，再按一次「加入行事曆」。<br>
+      加完可以關掉這頁，回到寶貝記帳 🐷
+    </div>
+  </div>
+  <script>
+    (function () {
+      var ics = '';
+      try { ics = decodeURIComponent(location.hash.slice(1)); } catch (e) { }
+      var list = document.getElementById('list');
+      if (!ics || ics.indexOf('BEGIN:VCALENDAR') !== 0) {
+        list.innerHTML = '<div class="ev">找不到提醒資料，請回到寶貝記帳重新按一次「加到行事曆」。</div>';
+        ['add', 'add2', 'share'].forEach(function (id) { document.getElementById(id).style.display = 'none'; });
+        return;
+      }
+      var unfold = ics.replace(/\r\n /g, '');
+      var evs = unfold.split('BEGIN:VEVENT').slice(1).map(function (b) {
+        var g = function (k) { var m = b.match(new RegExp('\\n' + k + '[^:]*:(.*)')); return m ? m[1].replace(/\\,/g, ',').replace(/\\;/g, ';').replace(/\\n/g, ' ').trim() : ''; };
+        var rr = g('RRULE'), when = rr.indexOf('DAILY') > -1 ? '每天' : rr.indexOf('BYMONTHDAY=-1') > -1 ? '每月月底' : '每月' + (rr.match(/BYMONTHDAY=(\d+)/) || [, '?'])[1] + '號';
+        var t = g('DTSTART').slice(9, 13);
+        return '<div class="ev">' + g('SUMMARY').replace(/</g, '&lt;') + '<small>' + when + ' ' + t.slice(0, 2) + ':' + t.slice(2) + '</small></div>';
+      });
+      list.innerHTML = evs.join('');
+      var blob = new Blob([ics], { type: 'text/calendar;charset=utf-8' });
+      document.getElementById('add').onclick = function () { location.href = URL.createObjectURL(blob); };
+      document.getElementById('add2').onclick = function () { location.href = 'data:text/calendar;charset=utf-8,' + encodeURIComponent(ics); };
+      document.getElementById('share').onclick = function () {
+        var f = new File([ics], '寶貝記帳提醒.ics', { type: 'text/calendar' });
+        if (navigator.canShare && navigator.canShare({ files: [f] })) navigator.share({ files: [f] }).catch(function () { });
+        else { var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = '寶貝記帳提醒.ics'; document.body.appendChild(a); a.click(); a.remove(); }
+      };
+      document.getElementById('copy').onclick = function () {
+        var done = function () { document.getElementById('copy').textContent = '已複製 ✓ 打開 Safari 貼上吧'; };
+        if (navigator.clipboard) navigator.clipboard.writeText(location.href).then(done, function () { prompt('複製這個網址：', location.href); });
+        else prompt('複製這個網址：', location.href);
+      };
+    })();
+  </script>
+</body>
+</html>
