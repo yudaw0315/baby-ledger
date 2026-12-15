@@ -4,7 +4,7 @@
    資料只存在這支手機（localStorage），可匯出備份
    ========================================================= */
 const KEY = 'babyLedger.v1';
-const VERSION = '1.2.0';
+const VERSION = '1.3.0';
 
 /* ---------------- 小工具 ---------------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -57,6 +57,10 @@ const DEFAULT_CATS = {
     { id: 'learn', name: '學習進修', emoji: '📚', color: '#B5A8FF' },
     { id: 'insure', name: '保險', emoji: '🛡️', color: '#9AD9A0' },
     { id: 'travel', name: '旅遊', emoji: '✈️', color: '#F5A3D7' },
+    { id: 'loan', name: '貸款', emoji: '🏦', color: '#9BB7D4' },
+    { id: 'family', name: '孝親費', emoji: '👪', color: '#FFB3A7' },
+    { id: 'pet', name: '寵物', emoji: '🐶', color: '#E8C08F' },
+    { id: 'sub', name: '訂閱', emoji: '📺', color: '#A8A4FF' },
     { id: 'other', name: '其他', emoji: '🍀', color: '#C9C2C6' },
   ],
   income: [
@@ -79,7 +83,7 @@ const NOTE_HINTS = {
   invest: ['利息', '股利'], other_in: ['發票中獎', '退款', '二手拍賣'],
 };
 const COLORS = ['#FFB677', '#E3B48A', '#FF8FB8', '#C9A0FF', '#7FD3C4', '#7DB8FF', '#A3CF7E', '#8EC5FC', '#FFD25E', '#FF9E9E', '#86D8E8', '#B5A8FF', '#9AD9A0', '#F5A3D7', '#FFC94D', '#C9C2C6'];
-const EMOJIS = ['🍱', '🍜', '🍔', '🍰', '🧋', '☕', '🍺', '🍓', '💄', '💅', '💇‍♀️', '👗', '👠', '👜', '🧴', '🧻', '🛒', '🚌', '🚇', '🚕', '⛽', '🛵', '🏠', '💡', '📱', '💻', '🎮', '🎬', '🎤', '🎁', '🎉', '💊', '🏥', '📚', '✏️', '🛡️', '✈️', '🏖️', '🐶', '🐱', '👶', '💝', '🧸', '🎀', '💰', '💼', '🧧', '📈', '✨', '🍀', '⭐', '🌸', '🎨', '🏋️', '🚗', '🧾'];
+const EMOJIS = ['🏦', '💳', '👪', '📺', '🧾', '🚗', '🍱', '🍜', '🍔', '🍰', '🧋', '☕', '🍺', '🍓', '💄', '💅', '💇‍♀️', '👗', '👠', '👜', '🧴', '🧻', '🛒', '🚌', '🚇', '🚕', '⛽', '🛵', '🏠', '💡', '📱', '💻', '🎮', '🎬', '🎤', '🎁', '🎉', '💊', '🏥', '📚', '✏️', '🛡️', '✈️', '🏖️', '🐶', '🐱', '👶', '💝', '🧸', '🎀', '💰', '💼', '🧧', '📈', '✨', '🍀', '⭐', '🌸', '🎨', '🏋️', '🚗', '🧾'];
 const CF = 'https://cdn.jsdelivr.net/npm/@chinese-fonts/';
 const FONTS = [
   { id: 'yozai', name: '悠哉字體・粗', desc: '少女手寫・預設', family: 'Yozai', css: CF + 'yozai@3.0.0/dist/Yozai-Bold/result.css', thick: '.1px' },
@@ -120,7 +124,7 @@ function defaultState() {
       budgetRemind: true, alertPct: 80,
       monthReport: true,
     },
-    meta: { created: todayStr(), lastCheck: '', lastReport: ymAdd(curYm(), -1), onboarded: false, lastCat: { expense: 'food', income: 'salary' }, hideInstall: false, lastNudge: '' },
+    meta: { created: todayStr(), lastCheck: '', lastReport: ymAdd(curYm(), -1), onboarded: false, lastCat: { expense: 'food', income: 'salary' }, hideInstall: false, lastNudge: '', catsV: 2 },
   };
 }
 function migrate(s) {
@@ -128,9 +132,20 @@ function migrate(s) {
   s.settings = { ...d.settings, ...(s.settings || {}) };
   if (!FONTS.some(f => f.id === s.settings.font)) s.settings.font = 'yozai';
   s.settings.monthStart = Math.min(28, Math.max(1, Math.round(+s.settings.monthStart) || 1));
+  const catsV = (s.meta && s.meta.catsV) || 1;
   s.meta = { ...d.meta, ...(s.meta || {}) };
   s.meta.lastCat = { ...d.meta.lastCat, ...(s.meta.lastCat || {}) };
   s.cats = s.cats && s.cats.expense && s.cats.income ? s.cats : d.cats;
+  if (catsV < 2) { // v1.3 新增的預設分類（貸款、孝親費、寵物、訂閱），放在「其他」前面；刪掉的就不會再跑回來
+    const ex = s.cats.expense;
+    for (const id of ['loan', 'family', 'pet', 'sub']) {
+      const c = DEFAULT_CATS.expense.find(x => x.id === id);
+      if (ex.some(x => x.id === id || x.name === c.name)) continue;
+      const oi = ex.findIndex(x => x.id === 'other');
+      oi >= 0 ? ex.splice(oi, 0, { ...c }) : ex.push({ ...c });
+    }
+    s.meta.catsV = 2;
+  }
   for (const k of ['records', 'fixed', 'notices']) if (!Array.isArray(s[k])) s[k] = [];
   if (!s.budgets || typeof s.budgets !== 'object') s.budgets = {};
   return s;
@@ -202,52 +217,52 @@ function byCat(list, type) {
 function daysLeftInMonth(ym) { return ym === curYm() ? daysBetween(todayStr(), pEnd(ym)) + 1 : 0; }
 function daysElapsed(ym) { const c = curYm(); return ym === c ? daysBetween(pStart(ym), todayStr()) + 1 : (ym < c ? pDays(ym) : 0); }
 
-/* ---------------- 吉祥物：寶貝豬 ---------------- */
+/* ---------------- 吉祥物：寶貝豬（2D 像素風，32×32 點陣） ---------------- */
+// 每個部位是 [x, y, '一列一列的點陣（/ 分隔）']，一個字母一種顏色，. 是透明
+const PXC = {k:'#2E1A26',p:'#FFB7CC',l:'#FFE0EA',d:'#F29BB7',S:'#E2789C',s:'#FFA3C0',n:'#A9446B',c:'#FF7FA6',w:'#FFFFFF',y:'#FFE15A',Y:'#F5B83D',b:'#5BBDFF',B:'#3A93DB',r:'#F0405F',R:'#B52446',g:'#FFCE3A',G:'#C8861E',h:'#FFF7C9',f:'#B85A7E',m:'#E8486F',t:'#7FD3FF',o:'#FFD23F',z:'#E3A9BE',u:'#9C7BFF',q:'#FF6F9C'};
+const PXP = {
+  earL: [3,1,'.kk.../kplk../kpSpk./kpSSpk/kpSp../.kp...'],
+  earR: [23,1,'...kk./..klpk/.kpSpk/kpSSpk/..pSpk/...pk.'],
+  head: [4,4,'.....kkkkkkkkkkkkkk...../...kkllppSSSSSSppppkk.../..klllpppppppppppppppk../.kllppppppppppppppppppk./klppppppppppppppppppppdk/kpppppppppppppppppppppdk/kppppppppSSSSSSpppppppdk/kpppppppSsnssnsSppppppdk/kpcccpppSsnssnsSpppcccdk/kppppppppSSSSSSpppppppdk/kpppppppppppppppppppppdk/kpppppppppppppppppppppdk/.kdppppppppppppppppppdk./..kkddddddddddddddddkk../....kkkkkkkkkkkkkkkk....'],
+  body: [9,18,'kkkkkkkkkkkkkk/kbbrrbbbbrrbbk/kwrRrrRRrrRrwk/kbbrrbghbrrbbk/kwwwwGggGwwwwk/kbbbbbGGbbbbbk/kYYYYYYYYYYYYk/kyyyyyyyyyyyyk/kyyyyykkyyyyyk/kk...kkkk...kk'],
+  legL: [10,24,'kpppk/kpppk/kpppk/kpppk/kfffk/.kkk.'],
+  legR: [17,24,'kpppk/kpppk/kpppk/kpppk/kfffk/.kkk.'],
+  shadow: [9,30,'.zzzzzzzzzzzz.'],
+  armLd: [6,19,'..kk./.kbbk/kwwk./kbbk./kppk./.kk..'],
+  armRd: [21,19,'.kk../kbbk./.kwwk/.kbbk/.kppk/..kk.'],
+  armLu: [0,12,'.kk......./kppk....../kppk....../.kbbk...../..kwwk..../...kbbk.../....kwwk../.....kbbk./......kkk.'],
+  armRu: [22,12,'.......kk./......kppk/......kppk/.....kbbk./....kwwk../...kbbk.../..kwwk..../.kbbk...../.kkk......'],
+  armRu2: [23,12,'.......kk./......kppk/......kppk/.....kbbk./....kwwk../...kbbk.../..kwwk..../.kbbk...../.kkk......']
+};
+const PXE = {ok:[[9,8,'kw/kk/kk'],[21,8,'kw/kk/kk']],blink:[[9,9,'kk'],[21,9,'kk']],happy:[[8,8,'.kk./k..k'],[20,8,'.kk./k..k']],wow:[[8,7,'.kk./kwkk/kkkk/kkwk/.kk.'],[20,7,'.kk./kwkk/kkkk/kkwk/.kk.']],worried:[[9,9,'kw/kk'],[21,9,'kw/kk']],cry:[[8,8,'kk./..k/kk.'],[21,8,'.kk/k../.kk']],hello:[[9,8,'kw/kk/kk'],[20,8,'.kk./k..k']]};
+const PXB = {default:[[9,9,'kk'],[21,9,'kk']],wow:[[8,9,'kkkk'],[20,9,'kkkk']],worried:[[9,10,'kk'],[21,10,'kk']]};
+const PXW = {worried:[[8,6,'..k/kk.'],[21,6,'k../.kk']]};
+const PXM = {ok:[[14,15,'k..k/.kk.']],happy:[[14,15,'kmmk/.kk.']],wow:[[14,15,'.kk./kmmk/.kk.']],worried:[[14,15,'.kk./k..k']],cry:[[14,15,'kkkk/kmmk/.kk.']],hello:[[14,15,'kmmk/.kk.']]};
+const PXX = {tear:[[8,11,'t/t'],[23,11,'t/t']],sweat:[[23,5,'.t/tt/tw']],stars:[[-3,8,'.o./owo/.o.'],[32,2,'.o./owo/.o.'],[31,17,'o']],heart:[[29,3,'qq.qq/qqqqq/.qqq./..q..']],note:[[30,8,'.uu./.u.u/.u../uu../uu..'],[-3,4,'.uu./.u.u/.u../uu../uu..']]};
+const pxCache = {};
+function pxG(list, cls, attrs = '') {
+  const key = JSON.stringify(list);
+  let inner = pxCache[key];
+  if (inner === undefined) {
+    const d = {};
+    for (const [x0, y0, rows] of list) rows.split('/').forEach((r, j) => {
+      for (let i = 0; i < r.length;) {
+        const ch = r[i]; let n = 1;
+        while (r[i + n] === ch) n++;
+        if (ch !== '.') d[ch] = (d[ch] || '') + `M${x0 + i} ${y0 + j}h${n}v1h${-n}z`;
+        i += n;
+      }
+    });
+    inner = pxCache[key] = Object.entries(d).map(([c, path]) => `<path fill="${PXC[c]}"${c === 'z' ? ' opacity=".6"' : ''} d="${path}"/>`).join('');
+  }
+  return `<g${cls ? ` class="${cls}"` : ''}${attrs}>${inner}</g>`;
+}
 function pig(mood = 'happy', size = 80) {
-  const ink = '#5A3A48';
-  const eyes = {
-    happy: `<path d="M38 51q6-7 12 0M70 51q6-7 12 0" stroke="${ink}" stroke-width="3.6" fill="none" stroke-linecap="round"/>`,
-    wow: `<g fill="${ink}"><ellipse cx="44" cy="50" rx="6" ry="7"/><ellipse cx="76" cy="50" rx="6" ry="7"/></g><g fill="#fff"><circle cx="46.2" cy="47" r="2.5"/><circle cx="78.2" cy="47" r="2.5"/><circle cx="42" cy="53" r="1.2"/><circle cx="74" cy="53" r="1.2"/></g>`,
-    ok: `<g fill="${ink}"><ellipse cx="44" cy="51" rx="4.6" ry="5.6"/><ellipse cx="76" cy="51" rx="4.6" ry="5.6"/></g><g fill="#fff"><circle cx="45.6" cy="49" r="1.7"/><circle cx="77.6" cy="49" r="1.7"/></g>`,
-    worried: `<g fill="${ink}"><ellipse cx="44" cy="52" rx="4.4" ry="5.2"/><ellipse cx="76" cy="52" rx="4.4" ry="5.2"/></g><g fill="#fff"><circle cx="45.4" cy="50" r="1.6"/><circle cx="77.4" cy="50" r="1.6"/></g><path d="M37 42l11-3M83 42l-11-3" stroke="${ink}" stroke-width="2.6" stroke-linecap="round"/>`,
-    cry: `<path d="M38 46l9 5-9 5M82 46l-9 5 9 5" stroke="${ink}" stroke-width="3.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>`,
-    hello: `<g fill="${ink}"><ellipse cx="44" cy="51" rx="4.6" ry="5.6"/></g><circle cx="45.6" cy="49" r="1.7" fill="#fff"/><path d="M70 51q6-7 12 0" stroke="${ink}" stroke-width="3.6" fill="none" stroke-linecap="round"/>`,
-  };
-  const mouth = {
-    happy: `<path d="M53 81q7 7 14 0" stroke="${ink}" stroke-width="3" fill="#FF6F91" stroke-linecap="round" stroke-linejoin="round"/>`,
-    wow: `<path d="M52 80q8 10 16 0z" fill="#FF6F91" stroke="${ink}" stroke-width="2.6" stroke-linejoin="round"/>`,
-    ok: `<path d="M55 81q5 3.5 10 0" stroke="${ink}" stroke-width="2.8" fill="none" stroke-linecap="round"/>`,
-    worried: `<path d="M52 83q4-3 8 0t8 0" stroke="${ink}" stroke-width="2.8" fill="none" stroke-linecap="round"/>`,
-    cry: `<ellipse cx="60" cy="84" rx="5" ry="4" fill="#FF6F91" stroke="${ink}" stroke-width="2.4"/>`,
-    hello: `<path d="M53 81q7 7 14 0" stroke="${ink}" stroke-width="3" fill="#FF6F91" stroke-linecap="round" stroke-linejoin="round"/>`,
-  };
-  const m = eyes[mood] ? mood : 'happy';
-  // 動態豬豬：每個部位分組，CSS 讓它呼吸、眨眼、甩尾巴、動耳朵；不同心情有不同動作
-  const extra = {
-    cry: `<g class="pg-tears"><path class="pg-tear" d="M35 62q-3 6 0 8q3-2 0-8z" fill="#8FD3FF"/><path class="pg-tear t2" d="M85 62q-3 6 0 8q3-2 0-8z" fill="#8FD3FF"/></g>`,
-    worried: `<path class="pg-sweat" d="M100 30q-5 8 0 11q5-3 0-11z" fill="#9AD8FF" stroke="#fff" stroke-width="1.5"/>`,
-    wow: `<g class="pg-sparks" fill="#FFD45C"><path class="sp s1" d="M10 20l2 5 5 2-5 2-2 5-2-5-5-2 5-2z"/><path class="sp s2" d="M108 12l1.6 4 4 1.6-4 1.6-1.6 4-1.6-4-4-1.6 4-1.6z"/><path class="sp s3" d="M114 46l1.3 3.2 3.2 1.3-3.2 1.3-1.3 3.2-1.3-3.2-3.2-1.3 3.2-1.3z"/></g>`,
-    happy: `<g class="pg-sparks" fill="#FFB0C8"><path class="sp s1 heart" d="M8 22c0-4 5-5 6-1c1-4 6-3 6 1c0 4-6 7-6 7s-6-3-6-7z"/></g>`,
-  }[m] || '';
-  return `<svg class="mascot m-${m}" width="${size}" height="${Math.round(size * 112 / 124)}" viewBox="-2 0 124 112" aria-hidden="true">
-    <g class="pg">
-    <path class="pg-tail" d="M103 62q12-5 8 4q-4 7 5 7" stroke="#FFB0C8" stroke-width="3.4" fill="none" stroke-linecap="round"/>
-    <rect class="pg-leg l" x="33" y="88" width="15" height="16" rx="7" fill="#FFB0C8" stroke="#fff" stroke-width="2.5"/>
-    <rect class="pg-leg r" x="72" y="88" width="15" height="16" rx="7" fill="#FFB0C8" stroke="#fff" stroke-width="2.5"/>
-    <g class="pg-ear l"><path d="M24 42C18 22 28 10 46 24Z" fill="#FFB0C8" stroke="#fff" stroke-width="3" stroke-linejoin="round"/></g>
-    <g class="pg-ear r"><path d="M96 42C102 22 92 10 74 24Z" fill="#FFB0C8" stroke="#fff" stroke-width="3" stroke-linejoin="round"/></g>
-    <ellipse cx="60" cy="60" rx="46" ry="39" fill="#FFC6D9" stroke="#fff" stroke-width="3.5"/>
-    <g class="pg-ear l"><path d="M28 34C26 24 31 19 39 25Z" fill="#FF97B8"/></g><g class="pg-ear r"><path d="M92 34C94 24 89 19 81 25Z" fill="#FF97B8"/></g>
-    <ellipse cx="40" cy="35" rx="10" ry="5.5" fill="#fff" opacity=".45" transform="rotate(-24 40 35)"/>
-    <rect x="50" y="24" width="20" height="4.6" rx="2.3" fill="#F08DAE"/>
-    <g class="pg-cheeks"><ellipse cx="29" cy="65" rx="7.5" ry="4.6" fill="#FF7FA8" opacity=".45"/><ellipse cx="91" cy="65" rx="7.5" ry="4.6" fill="#FF7FA8" opacity=".45"/></g>
-    <g class="pg-eyes">${eyes[m]}</g>
-    <g class="pg-snout"><ellipse cx="60" cy="67" rx="15" ry="10.5" fill="#FF9FBF"/>
-    <ellipse cx="54.5" cy="67" rx="2.4" ry="3.5" fill="#D9648C"/><ellipse cx="65.5" cy="67" rx="2.4" ry="3.5" fill="#D9648C"/></g>
-    <g class="pg-mouth">${mouth[m]}</g>
-    ${extra}
-    </g>
-  </svg>`;
+  const m = PXE[mood] && mood !== 'blink' ? mood : 'happy';
+  const H = ' opacity="0"', up = { hello: [0, 1], happy: [1, 1], wow: [1, 1] }[m] || [0, 0];
+  const fx = { cry: pxG(PXX.tear, 'px-tear'), worried: pxG(PXX.sweat, 'px-sweat'), wow: pxG(PXX.stars, 'px-stars'), happy: pxG(PXX.heart, 'px-heart') }[m] || '';
+  // 靜態時（報告圖片、減少動態）就是第一格的樣子；CSS 動畫一格一格換手、換腳、眨眼、跳舞
+  return `<svg class="mascot px m-${m}" width="${size}" height="${Math.round(size * 31 / 32)}" viewBox="0 0 32 31" shape-rendering="crispEdges" aria-hidden="true">${pxG([PXP.shadow], 'px-shadow')}<g class="px-all">${pxG([PXP.legL], 'px-leg l')}${pxG([PXP.legR], 'px-leg r')}<g class="px-up">${pxG([PXP.earL, PXP.earR, PXP.head, PXP.body])}${pxG(PXE[m], 'px-eyes')}${pxG(PXB[m] || PXB.default, 'px-blink', H)}${pxG([...(PXW[m] || []), ...PXM[m]], 'px-mouth')}${pxG([...PXE.happy, ...PXM.happy], 'px-dface', H)}${pxG([PXP.armLd], 'px-arm l d', up[0] ? H : '')}${pxG([PXP.armLu], 'px-arm l u', up[0] ? '' : H)}${pxG([PXP.armRd], 'px-arm r d', up[1] ? H : '')}${pxG([PXP.armRu], 'px-arm r u', up[1] ? '' : H)}${m === 'hello' ? pxG([PXP.armRu2], 'px-arm r u2', H) : ''}${m === 'cry' || m === 'worried' ? fx : ''}</g>${m === 'wow' || m === 'happy' ? fx : ''}${pxG(PXX.note, 'px-note', H)}</g></svg>`;
 }
 const MSGS = {
   hello: ['嗨～我是寶貝豬 🐷 一起來記帳吧！', '按下面的 ＋ 記第一筆吧～'],
@@ -264,16 +279,16 @@ function moodOf(st) {
   return p < .6 ? 'happy' : p < .85 ? 'ok' : p <= 1 ? 'worried' : 'cry';
 }
 function pickMsg(mood) { const a = MSGS[mood] || MSGS.happy; return a[new Date().getDate() % a.length]; }
-const TAP_MSGS = ['嘿嘿，被你摸到了 🐷', '噗噗！再記一筆嘛～', '我會幫你顧好錢錢的！', '轉圈圈～✨', '今天也要乖乖記帳喔', '欸！你很記帳ㄟ！'];
+const TAP_MSGS = ['看我跳舞～💃', '嘿嘿，被你摸到了 🐷', '噗噗噗～一起跳舞！', '我會幫你顧好錢錢的！', '今天也要乖乖記帳喔', '欸！你很記帳ㄟ！'];
 let tapN = 0;
 function pigTap(el) {
   const m = $('.mascot', el); if (!m) return;
-  m.classList.remove('tap'); void m.getBoundingClientRect(); m.classList.add('tap');
-  setTimeout(() => m.classList.remove('tap'), 800);
+  clearTimeout(m.__dt); m.classList.remove('dance'); void m.getBoundingClientRect(); m.classList.add('dance');
+  m.__dt = setTimeout(() => m.classList.remove('dance'), 2700); // 跳兩輪舞
   const pool = [...(MSGS[el.dataset.mood] || []), ...TAP_MSGS];
   const b = $('.hero .bubble'); if (b) b.textContent = pool[tapN++ % pool.length];
   for (let i = 0; i < 3; i++) {
-    const h = document.createElement('span'); h.className = 'pig-heart'; h.textContent = ['💗', '💖', '✨'][i];
+    const h = document.createElement('span'); h.className = 'pig-heart'; h.textContent = ['🎵', '💗', '🎶'][i];
     h.style.left = (30 + i * 16) + 'px'; h.style.top = '10px'; h.style.setProperty('--dx', (i - 1) * 18 + 'px');
     h.style.animationDelay = i * 90 + 'ms';
     el.appendChild(h); setTimeout(() => h.remove(), 1300);
@@ -776,11 +791,13 @@ function renderPlan() {
 
   h += `<div class="card"><div class="card-t">🎯 <span class="grow thick">預計 vs 實際</span>${isCur ? '<span class="live"><i></i>即時比對</span>' : ''}</div><div id="pv-sum">${pvSumHTML(st)}</div></div>`;
 
-  const used = S.cats.expense.filter(c => catPlan(st, c.id) > 0 || catActual(st, c.id) > 0), rest = S.cats.expense.filter(c => !used.includes(c));
+  const used = S.cats.expense.filter(c => catPlan(st, c.id) > 0 || catActual(st, c.id) > 0 || c.id === ui.planNew), rest = S.cats.expense.filter(c => !used.includes(c));
   h += `<div class="card"><div class="card-t">📋 <span class="grow thick">各分類 預計 vs 實際</span></div>
     <div class="small muted" style="margin:-4px 2px 6px;line-height:1.5">在「預計」填這個月想花多少（固定支出會自動加進去）。每記一筆實際支出，這裡馬上更新；設一次之後每個月沿用。</div>`;
   h += used.map(c => pvRow(st, c)).join('');
   if (rest.length) h += `<details class="pv-more" ${used.length ? '' : 'open'}><summary>其他分類（還沒設預計、也還沒花）${rest.length} 個</summary>${rest.map(c => pvRow(st, c)).join('')}</details>`;
+  h += `<button class="add-line" data-act="plancat">＋ 新增項目（貸款、房貸…）</button>
+    <div class="center" style="margin-top:4px"><button class="del-link" style="color:var(--muted)" data-act="catmgr" data-type="expense">✏️ 改名字、排順序、刪除項目</button></div>`;
   h += `<div class="kv" style="margin-top:8px;font-size:15px"><span>預計花費合計（不含固定）</span><b class="num" id="bud-total">${money(st.budgetTotal)}</b></div></div>`;
 
   h += `<div class="card"><div class="card-t">📌 <span class="grow thick">每月固定支出</span><span class="small muted">預計 ${money(st.fixedExp)}</span></div>`;
@@ -1063,21 +1080,26 @@ function openCatEdit(id) {
 }
 function catEditHTML() {
   const locked = CE.id === fallbackId(CM.type);
-  return `<div class="sheet-h"><h2 class="sticker">${wob((CE.id ? '編輯' : '新增') + '分類')}</h2><button class="x-btn" data-act="close">✕</button></div>
+  return `<div class="sheet-h"><h2 class="sticker">${wob(CE.fromPlan ? '新增預計項目' : (CE.id ? '編輯' : '新增') + '分類')}</h2><button class="x-btn" data-act="close">✕</button></div>
     <div class="center" style="margin-bottom:12px"><span class="cat-ico" style="background:${CE.color}45;width:70px;height:70px;font-size:36px;border-radius:24px;margin:0 auto" id="ce-prev">${CE.emoji}</span></div>
-    <div class="field"><label>名稱</label><input id="ce-name" value="${esc(CE.name)}" maxlength="6" placeholder="例如：寵物"></div>
+    <div class="field"><label>名稱</label><input id="ce-name" value="${esc(CE.name)}" maxlength="6" placeholder="例如：貸款、房貸、學貸"></div>
     <div class="field"><label>圖示</label><div class="card" style="padding:8px"><div class="emoji-grid">${EMOJIS.map(e => `<button class="${CE.emoji === e ? 'on' : ''}" data-act="ceemoji" data-e="${e}">${e}</button>`).join('')}</div></div></div>
     <div class="field"><label>顏色</label><div class="swatches">${COLORS.map(c => `<button class="swatch ${CE.color === c ? 'on' : ''}" style="background:${c}" data-act="cecolor" data-c="${c}"></button>`).join('')}</div></div>
     <button class="btn block" data-act="cesave">儲存 ✓</button>
     ${CE.id && !locked ? `<button class="del-link" data-act="cedel">🗑️ 刪除這個分類</button>` : ''}`;
 }
 function saveCat() {
+  const fromPlan = CE.fromPlan; delete CE.fromPlan;
   CE.name = ($('#ce-name').value || '').trim();
   if (!CE.name) { toast('幫分類取個名字吧'); return; }
   const list = S.cats[CM.type];
   if (CE.id) Object.assign(list.find(c => c.id === CE.id), CE);
-  else { CE.id = 'c' + uid(); const oi = list.findIndex(c => c.id === fallbackId(CM.type)); oi >= 0 ? list.splice(oi, 0, CE) : list.push(CE); }
-  save(); closeLayer(sheets.catedit && sheets.catedit.ov); refreshSheet('catmgr'); refreshEntryCats(); render(); toast('🏷️ 分類儲存好囉');
+  else { CE.id = 'c' + uid(); const oi = list.findIndex(c => c.id === fallbackId(CM.type)); oi >= 0 ? list.splice(oi, 0, CE) : list.push(CE); if (fromPlan) ui.planNew = CE.id; }
+  save(); closeLayer(sheets.catedit && sheets.catedit.ov); refreshSheet('catmgr'); refreshEntryCats(); render();
+  if (fromPlan && ui.planNew) {
+    toast(`🎯 加好了！填一下「${CE.name}」每個月預計多少`);
+    setTimeout(() => { const i = $(`[data-bud="${ui.planNew}"]`); if (i) { i.closest('.pv-row').classList.add('new'); i.scrollIntoView({ behavior: 'smooth', block: 'center' }); i.focus({ preventScroll: true }); } }, 250);
+  } else toast('🏷️ 分類儲存好囉');
 }
 function deleteCat() {
   const n = S.records.filter(r => r.type === CM.type && r.catId === CE.id).length;
@@ -1167,7 +1189,7 @@ function drawReport(ctx, d, pigImg, collect) {
     const g = ctx.createLinearGradient(M, 0, M + IW, 300); g.addColorStop(0, PRI); g.addColorStop(1, DEEP);
     R(M, 50, IW, 290, 44, g, true);
     ctx.save(); ctx.globalAlpha = .13; ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(M + IW - 120, 90, 160, 0, 7); ctx.fill(); ctx.restore();
-    if (pigImg) ctx.drawImage(pigImg, M + IW - 290, 78, 250, 226);
+    if (pigImg) { ctx.imageSmoothingEnabled = false; ctx.drawImage(pigImg, M + IW - 280, 70, 32 * 11 / RK, 31 * 11 / RK); ctx.imageSmoothingEnabled = true; } // 像素豬：每格剛好 11 個實際像素，印出來不糊
   }
   T('欸！你很記帳ㄟ！', M + 50, 122, { size: 34, color: '#fff', w: 700 });
   T(`${ymLabel(d.ym)}結算`, M + 50, 210, { size: 76, color: '#fff', w: 700 });
@@ -1271,7 +1293,7 @@ async function buildReport(ym) {
   const texts = []; drawReport(null, d, null, texts);
   const fam = fontOf(S.settings.font).family, all = [...new Set(texts.join(''))].join('');
   try { await Promise.race([Promise.all([document.fonts.load(`400 28px "${fam}"`, all), document.fonts.load(`700 28px "${fam}"`, all)]), new Promise(r => setTimeout(r, 4000))]); } catch (e) { /* 字型沒載到就用系統字 */ }
-  const pigImg = await svgImage(pig(d.mood, 250));
+  const pigImg = await svgImage(pig(d.mood, 32 * 11));
   const cv = document.createElement('canvas'); cv.width = Math.round(RW * RK); cv.height = Math.round(RH * RK);
   const ctx = cv.getContext('2d'); ctx.scale(RK, RK);
   drawReport(ctx, d, pigImg);
@@ -1448,6 +1470,7 @@ const A = {
   cmtype: el => { CM.type = el.dataset.type; refreshSheet('catmgr'); },
   cmmove: el => { const i = +el.dataset.i, d = +el.dataset.d, l = S.cats[CM.type], j = i + d; if (j < 0 || j >= l.length) return; [l[i], l[j]] = [l[j], l[i]]; save(); refreshSheet('catmgr'); refreshEntryCats(); },
   cmedit: el => openCatEdit(el.dataset.id),
+  plancat: () => { CM.type = 'expense'; openCatEdit(''); CE.fromPlan = true; },
   ceemoji: el => { CE.name = $('#ce-name').value; CE.emoji = el.dataset.e; refreshSheet('catedit'); },
   cecolor: el => { CE.name = $('#ce-name').value; CE.color = el.dataset.c; refreshSheet('catedit'); },
   cesave: saveCat,
