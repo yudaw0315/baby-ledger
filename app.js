@@ -700,6 +700,7 @@ function formulaHTML(st) {
 function renderPlan() {
   const ym = ui.month, st = monthStats(ym), prev = monthStats(ymAdd(ym, -1));
   let h = header('每月計畫', bellGear()) + monthSw();
+  h += `<div class="card"><div class="sw-row" style="padding:2px 0"><div class="mid"><div class="nm">📆 每月區間</div><div class="sub">每月 ${MSD} 號算到隔月 ${MSD === 1 ? '月底' : (MSD - 1) + ' 號'}，不會重疊。<br>${mLabel(ym)}的帳＝${pRange(ym)}</div></div>${msdSelect('plan-msd')}</div></div>`;
   h += `<div class="card"><div class="card-t">✨ <span class="grow thick">${mLabel(ym)}預計結餘</span></div><div id="plan-formula">${formulaHTML(st)}</div></div>`;
 
   h += `<div class="card"><div class="card-t">💰 <span class="grow thick">每月固定收入</span><span class="small muted">${money(st.fixedInc)}</span></div>`;
@@ -740,7 +741,12 @@ function openEntry(o = {}) {
   updateAmount();
 }
 function evalExpr(x) { const m = x.match(/[+-]?\d+/g); return m ? m.reduce((a, t) => a + Number(t), 0) : 0; }
-function dateChip(d) { const t = todayStr(); return d === t ? `今天 ${dayShort(d)}` : d === addDays(t, -1) ? `昨天 ${dayShort(d)}` : `${dayShort(d)}（${WD[parseD(d).getDay()]}）`; }
+function dateChip(d) {
+  const t = todayStr(), p = periodOf(d);
+  const base = d === t ? `今天 ${dayShort(d)}` : d === addDays(t, -1) ? `昨天 ${dayShort(d)}` : `${dayShort(d)}（${WD[parseD(d).getDay()]}）`;
+  // 例如 11/9 → 算 10 月的帳，選日期時就看得到
+  return p !== d.slice(0, 7) ? `${base}・${mLabel(p)}的帳` : base;
+}
 function noteChips() {
   const recent = [...new Set(sortRecs(S.records.filter(r => r.type === E.type && r.catId === E.catId && r.note)).map(r => r.note))].slice(0, 6);
   const all = [...new Set([...recent, ...(NOTE_HINTS[E.catId] || [])])].slice(0, 9);
@@ -803,7 +809,7 @@ function saveEntry() {
   const wasEdit = !!E.id, type = E.type;
   closeLayer(sheets.entry && sheets.entry.ov);
   burst();
-  toast(`${c.emoji} ${wasEdit ? '修改好囉！' : (type === 'expense' ? '記好囉！' : '進帳囉～')} ${money(amt)}`);
+  toast(`${c.emoji} ${wasEdit ? '修改好囉！' : (type === 'expense' ? '記好囉！' : '進帳囉～')} ${money(amt)}${ym !== curYm() ? `・算在${mLabel(ym)}的帳` : ''}`);
   if (type === 'expense') budgetCheck(before, monthStats(ym), E.fixedId ? null : E.catId, ym);
   if (ui.tab === 'cal') ui.selDay = E.date;
   render();
@@ -877,13 +883,16 @@ function openNotices() {
 function swRow(k, name, sub, extra = '') {
   return `<div class="sw-row"><div class="mid"><div class="nm">${name}</div><div class="sub">${sub}</div></div>${extra}<button class="switch ${S.settings[k] ? 'on' : ''}" data-act="set" data-k="${k}" aria-label="${name}"></button></div>`;
 }
+function msdSelect(id) {
+  return `<select id="${id}" aria-label="每月從幾號開始算">${Array.from({ length: 28 }, (_, i) => i + 1).map(d => `<option value="${d}" ${MSD === d ? 'selected' : ''}>${d === 1 ? '1 號（一般月份）' : `${d} 號開始`}</option>`).join('')}</select>`;
+}
 function settingsHTML() {
   const s = S.settings;
   const perm = 'Notification' in window ? Notification.permission : 'unsupported';
   return `<div class="sheet-h"><h2 class="sticker">${wob('設定')}</h2><button class="x-btn" data-act="close">✕</button></div>
   <div class="sec-t">📆 每月區間</div>
   <div class="card" style="padding:4px 14px">
-    <div class="sw-row"><div class="mid"><div class="nm">每月從幾號開始算</div><div class="sub">照發薪日算。現在這個月是 ${pRange(curYm())}</div></div><select id="set-msd">${Array.from({ length: 28 }, (_, i) => i + 1).map(d => `<option value="${d}" ${MSD === d ? 'selected' : ''}>${d === 1 ? '1 號（一般月份）' : `${d} 號`}</option>`).join('')}</select></div>
+    <div class="sw-row"><div class="mid"><div class="nm">每月從幾號開始算</div><div class="sub">照發薪日算。現在這個月是 ${pRange(curYm())}</div></div>${msdSelect('set-msd')}</div>
   </div>
   <div class="sec-t">🔔 通知提醒</div>
   <div class="card" style="padding:4px 14px">
@@ -1159,7 +1168,7 @@ document.addEventListener('change', e => {
   else if (t.id === 'set-time') { S.settings.remindTime = t.value || '21:00'; save(); }
   else if (t.id === 'set-lead') { S.settings.leadDays = +t.value; save(); }
   else if (t.id === 'set-pct') { S.settings.alertPct = +t.value; save(); }
-  else if (t.id === 'set-msd') {
+  else if (t.id === 'set-msd' || t.id === 'plan-msd') {
     S.settings.monthStart = MSD = +t.value; save();
     ui.month = curYm(); ui.selDay = todayStr();
     refreshSheet('settings'); render();

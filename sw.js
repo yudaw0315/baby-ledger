@@ -1,5 +1,5 @@
 /* 寶貝記帳 service worker：離線可用 + 通知點擊 */
-const CACHE = 'baby-ledger-v3';
+const CACHE = 'baby-ledger-v4';
 const SHELL = ['./', './index.html', './style.css', './app.js', './manifest.webmanifest', './calendar.html',
   './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png'];
 
