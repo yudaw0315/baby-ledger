@@ -1,10 +1,10 @@
 'use strict';
 /* =========================================================
-   寶貝記帳 — 可愛記帳小幫手（iPhone 主畫面網頁 App）
+   欸！你很記帳ㄟ！ — 可愛記帳小幫手（iPhone 主畫面網頁 App）
    資料只存在這支手機（localStorage），可匯出備份
    ========================================================= */
 const KEY = 'babyLedger.v1';
-const VERSION = '1.0.0';
+const VERSION = '1.1.0';
 
 /* ---------------- 小工具 ---------------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -210,7 +210,7 @@ function pig(mood = 'happy', size = 80) {
     wow: `<g fill="${ink}"><ellipse cx="44" cy="50" rx="6" ry="7"/><ellipse cx="76" cy="50" rx="6" ry="7"/></g><g fill="#fff"><circle cx="46.2" cy="47" r="2.5"/><circle cx="78.2" cy="47" r="2.5"/><circle cx="42" cy="53" r="1.2"/><circle cx="74" cy="53" r="1.2"/></g>`,
     ok: `<g fill="${ink}"><ellipse cx="44" cy="51" rx="4.6" ry="5.6"/><ellipse cx="76" cy="51" rx="4.6" ry="5.6"/></g><g fill="#fff"><circle cx="45.6" cy="49" r="1.7"/><circle cx="77.6" cy="49" r="1.7"/></g>`,
     worried: `<g fill="${ink}"><ellipse cx="44" cy="52" rx="4.4" ry="5.2"/><ellipse cx="76" cy="52" rx="4.4" ry="5.2"/></g><g fill="#fff"><circle cx="45.4" cy="50" r="1.6"/><circle cx="77.4" cy="50" r="1.6"/></g><path d="M37 42l11-3M83 42l-11-3" stroke="${ink}" stroke-width="2.6" stroke-linecap="round"/>`,
-    cry: `<path d="M38 46l9 5-9 5M82 46l-9 5 9 5" stroke="${ink}" stroke-width="3.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/><path d="M33 60q-4 8 0 11q4-3 0-11zM87 60q-4 8 0 11q4-3 0-11z" fill="#8FD3FF"/>`,
+    cry: `<path d="M38 46l9 5-9 5M82 46l-9 5 9 5" stroke="${ink}" stroke-width="3.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>`,
     hello: `<g fill="${ink}"><ellipse cx="44" cy="51" rx="4.6" ry="5.6"/></g><circle cx="45.6" cy="49" r="1.7" fill="#fff"/><path d="M70 51q6-7 12 0" stroke="${ink}" stroke-width="3.6" fill="none" stroke-linecap="round"/>`,
   };
   const mouth = {
@@ -222,21 +222,31 @@ function pig(mood = 'happy', size = 80) {
     hello: `<path d="M53 81q7 7 14 0" stroke="${ink}" stroke-width="3" fill="#FF6F91" stroke-linecap="round" stroke-linejoin="round"/>`,
   };
   const m = eyes[mood] ? mood : 'happy';
-  return `<svg class="mascot" width="${size}" height="${Math.round(size * 112 / 124)}" viewBox="-2 0 124 112" aria-hidden="true">
-    <path d="M103 62q12-5 8 4q-4 7 5 7" stroke="#FFB0C8" stroke-width="3.4" fill="none" stroke-linecap="round"/>
-    <rect x="33" y="88" width="15" height="16" rx="7" fill="#FFB0C8" stroke="#fff" stroke-width="2.5"/>
-    <rect x="72" y="88" width="15" height="16" rx="7" fill="#FFB0C8" stroke="#fff" stroke-width="2.5"/>
-    <path d="M24 42C18 22 28 10 46 24Z" fill="#FFB0C8" stroke="#fff" stroke-width="3" stroke-linejoin="round"/>
-    <path d="M96 42C102 22 92 10 74 24Z" fill="#FFB0C8" stroke="#fff" stroke-width="3" stroke-linejoin="round"/>
+  // 動態豬豬：每個部位分組，CSS 讓它呼吸、眨眼、甩尾巴、動耳朵；不同心情有不同動作
+  const extra = {
+    cry: `<g class="pg-tears"><path class="pg-tear" d="M35 62q-3 6 0 8q3-2 0-8z" fill="#8FD3FF"/><path class="pg-tear t2" d="M85 62q-3 6 0 8q3-2 0-8z" fill="#8FD3FF"/></g>`,
+    worried: `<path class="pg-sweat" d="M100 30q-5 8 0 11q5-3 0-11z" fill="#9AD8FF" stroke="#fff" stroke-width="1.5"/>`,
+    wow: `<g class="pg-sparks" fill="#FFD45C"><path class="sp s1" d="M10 20l2 5 5 2-5 2-2 5-2-5-5-2 5-2z"/><path class="sp s2" d="M108 12l1.6 4 4 1.6-4 1.6-1.6 4-1.6-4-4-1.6 4-1.6z"/><path class="sp s3" d="M114 46l1.3 3.2 3.2 1.3-3.2 1.3-1.3 3.2-1.3-3.2-3.2-1.3 3.2-1.3z"/></g>`,
+    happy: `<g class="pg-sparks" fill="#FFB0C8"><path class="sp s1 heart" d="M8 22c0-4 5-5 6-1c1-4 6-3 6 1c0 4-6 7-6 7s-6-3-6-7z"/></g>`,
+  }[m] || '';
+  return `<svg class="mascot m-${m}" width="${size}" height="${Math.round(size * 112 / 124)}" viewBox="-2 0 124 112" aria-hidden="true">
+    <g class="pg">
+    <path class="pg-tail" d="M103 62q12-5 8 4q-4 7 5 7" stroke="#FFB0C8" stroke-width="3.4" fill="none" stroke-linecap="round"/>
+    <rect class="pg-leg l" x="33" y="88" width="15" height="16" rx="7" fill="#FFB0C8" stroke="#fff" stroke-width="2.5"/>
+    <rect class="pg-leg r" x="72" y="88" width="15" height="16" rx="7" fill="#FFB0C8" stroke="#fff" stroke-width="2.5"/>
+    <g class="pg-ear l"><path d="M24 42C18 22 28 10 46 24Z" fill="#FFB0C8" stroke="#fff" stroke-width="3" stroke-linejoin="round"/></g>
+    <g class="pg-ear r"><path d="M96 42C102 22 92 10 74 24Z" fill="#FFB0C8" stroke="#fff" stroke-width="3" stroke-linejoin="round"/></g>
     <ellipse cx="60" cy="60" rx="46" ry="39" fill="#FFC6D9" stroke="#fff" stroke-width="3.5"/>
-    <path d="M28 34C26 24 31 19 39 25Z" fill="#FF97B8"/><path d="M92 34C94 24 89 19 81 25Z" fill="#FF97B8"/>
+    <g class="pg-ear l"><path d="M28 34C26 24 31 19 39 25Z" fill="#FF97B8"/></g><g class="pg-ear r"><path d="M92 34C94 24 89 19 81 25Z" fill="#FF97B8"/></g>
     <ellipse cx="40" cy="35" rx="10" ry="5.5" fill="#fff" opacity=".45" transform="rotate(-24 40 35)"/>
     <rect x="50" y="24" width="20" height="4.6" rx="2.3" fill="#F08DAE"/>
-    <ellipse cx="29" cy="65" rx="7.5" ry="4.6" fill="#FF7FA8" opacity=".45"/><ellipse cx="91" cy="65" rx="7.5" ry="4.6" fill="#FF7FA8" opacity=".45"/>
-    ${eyes[m]}
-    <ellipse cx="60" cy="67" rx="15" ry="10.5" fill="#FF9FBF"/>
-    <ellipse cx="54.5" cy="67" rx="2.4" ry="3.5" fill="#D9648C"/><ellipse cx="65.5" cy="67" rx="2.4" ry="3.5" fill="#D9648C"/>
-    ${mouth[m]}
+    <g class="pg-cheeks"><ellipse cx="29" cy="65" rx="7.5" ry="4.6" fill="#FF7FA8" opacity=".45"/><ellipse cx="91" cy="65" rx="7.5" ry="4.6" fill="#FF7FA8" opacity=".45"/></g>
+    <g class="pg-eyes">${eyes[m]}</g>
+    <g class="pg-snout"><ellipse cx="60" cy="67" rx="15" ry="10.5" fill="#FF9FBF"/>
+    <ellipse cx="54.5" cy="67" rx="2.4" ry="3.5" fill="#D9648C"/><ellipse cx="65.5" cy="67" rx="2.4" ry="3.5" fill="#D9648C"/></g>
+    <g class="pg-mouth">${mouth[m]}</g>
+    ${extra}
+    </g>
   </svg>`;
 }
 const MSGS = {
@@ -254,6 +264,22 @@ function moodOf(st) {
   return p < .6 ? 'happy' : p < .85 ? 'ok' : p <= 1 ? 'worried' : 'cry';
 }
 function pickMsg(mood) { const a = MSGS[mood] || MSGS.happy; return a[new Date().getDate() % a.length]; }
+const TAP_MSGS = ['嘿嘿，被你摸到了 🐷', '噗噗！再記一筆嘛～', '我會幫你顧好錢錢的！', '轉圈圈～✨', '今天也要乖乖記帳喔', '欸！你很記帳ㄟ！'];
+let tapN = 0;
+function pigTap(el) {
+  const m = $('.mascot', el); if (!m) return;
+  m.classList.remove('tap'); void m.getBoundingClientRect(); m.classList.add('tap');
+  setTimeout(() => m.classList.remove('tap'), 800);
+  const pool = [...(MSGS[el.dataset.mood] || []), ...TAP_MSGS];
+  const b = $('.hero .bubble'); if (b) b.textContent = pool[tapN++ % pool.length];
+  for (let i = 0; i < 3; i++) {
+    const h = document.createElement('span'); h.className = 'pig-heart'; h.textContent = ['💗', '💖', '✨'][i];
+    h.style.left = (30 + i * 16) + 'px'; h.style.top = '10px'; h.style.setProperty('--dx', (i - 1) * 18 + 'px');
+    h.style.animationDelay = i * 90 + 'ms';
+    el.appendChild(h); setTimeout(() => h.remove(), 1300);
+  }
+  if (navigator.vibrate) navigator.vibrate(12);
+}
 
 /* ---------------- 固定收支 ---------------- */
 function fixedStatus(f, ym) {
@@ -367,7 +393,7 @@ const icsDT = (ds, hm) => ds.replace(/-/g, '') + 'T' + hm.replace(':', '') + '00
 function appUrl() { return location.protocol.startsWith('http') ? location.origin + location.pathname : ''; }
 function buildICS(events) {
   const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
-  const L = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//BabyLedger//ZH-TW', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', 'X-WR-CALNAME:寶貝記帳提醒'];
+  const L = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//BabyLedger//ZH-TW', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', 'X-WR-CALNAME:欸！你很記帳ㄟ！提醒'];
   for (const e of events) {
     L.push('BEGIN:VEVENT', `UID:${e.uid}@baby-ledger`, `DTSTAMP:${stamp}`, `DTSTART:${icsDT(e.date, e.time)}`, 'DURATION:PT15M',
       `RRULE:${e.rrule}`, `SUMMARY:${icsEsc(e.title)}`, `DESCRIPTION:${icsEsc(e.desc)}`);
@@ -384,14 +410,14 @@ function billEvent(f) {
   const lead = +S.settings.leadDays;
   return {
     uid: `bill-${f.id}`, date: due, time: '10:00', rrule: f.day === -1 ? 'FREQ=MONTHLY;BYMONTHDAY=-1' : `FREQ=MONTHLY;BYMONTHDAY=${f.day}`,
-    title: `💸 繳費提醒：${f.name} ${money(f.amount)}`, desc: `每月${dayText(f.day)}要繳「${f.name}」${money(f.amount)}，繳完記得打開寶貝記帳記一下喔！`,
+    title: `💸 繳費提醒：${f.name} ${money(f.amount)}`, desc: `每月${dayText(f.day)}要繳「${f.name}」${money(f.amount)}，繳完記得打開「欸！你很記帳ㄟ！」記一下喔！`,
     alarms: lead > 0 ? [`-P${lead}D`, 'PT0S'] : ['PT0S'],
   };
 }
 function calendarEvents(kind, id) {
   const cym = curYm();
-  if (kind === 'daily') return [{ uid: 'daily-reminder', date: todayStr(), time: S.settings.remindTime, rrule: 'FREQ=DAILY', title: '🐷 寶貝記帳時間到！', desc: '今天花了什麼呢？打開寶貝記帳記一下吧～', alarms: ['PT0S'] }];
-  if (kind === 'report') return [{ uid: 'month-report', date: pEnd(cym), time: '20:00', rrule: `FREQ=MONTHLY;BYMONTHDAY=${MSD === 1 ? -1 : MSD - 1}`, title: '🎉 這個月結算時間！', desc: '這個月存了多少錢呢？打開寶貝記帳看看成績單吧！', alarms: ['PT0S'] }];
+  if (kind === 'daily') return [{ uid: 'daily-reminder', date: todayStr(), time: S.settings.remindTime, rrule: 'FREQ=DAILY', title: '🐷 欸！記帳時間到囉！', desc: '今天花了什麼呢？打開「欸！你很記帳ㄟ！」記一下吧～', alarms: ['PT0S'] }];
+  if (kind === 'report') return [{ uid: 'month-report', date: pEnd(cym), time: '20:00', rrule: `FREQ=MONTHLY;BYMONTHDAY=${MSD === 1 ? -1 : MSD - 1}`, title: '🎉 這個月結算時間！', desc: '這個月存了多少錢呢？打開「欸！你很記帳ㄟ！」看看成績單吧！', alarms: ['PT0S'] }];
   if (kind === 'bill') { const f = S.fixed.find(x => x.id === id); return f ? [billEvent(f)] : []; }
   if (kind === 'bills') return S.fixed.filter(f => f.type === 'expense' && f.active).map(billEvent);
   return [];
@@ -449,7 +475,7 @@ function closeLayer(ov) {
   if (!ov || ov.classList.contains('closing')) return;
   ov.classList.add('closing');
   if (ov.dataset.name) delete sheets[ov.dataset.name];
-  setTimeout(() => { ov.remove(); if (!$('#layer').children.length) document.body.style.overflow = ''; }, 190);
+  setTimeout(() => { ov.remove(); if (!$('#layer').children.length) { document.body.style.overflow = ''; if (window.__swPending) setTimeout(applyUpdate, 300); } }, 190);
 }
 function addSwipeClose(ov) {
   const sh = $('.sheet', ov); let y0 = null, dy = 0;
@@ -500,9 +526,9 @@ function renderHome() {
   const ym = ui.month, st = monthStats(ym), isCur = ym === curYm(), t = todayStr();
   const mood = moodOf(st);
   const allInc = sum(S.records.filter(r => r.type === 'income')), allExp = sum(S.records.filter(r => r.type === 'expense'));
-  let h = `<div class="hdr"><h1><span class="sticker">${wob('寶貝記帳')}</span><span class="heart">💗</span></h1>${bellGear()}</div>${monthSw()}`;
+  let h = `<div class="hdr"><h1 class="app-name"><span class="sticker">${wob('欸！你很記帳ㄟ！')}</span><span class="heart">💗</span></h1>${bellGear()}</div>${monthSw()}`;
 
-  h += `<div class="hero"><div class="hero-top"><div class="hero-l"><div class="lbl">${isCur ? '本月' : mLabel(ym)}結餘</div><div class="big num">${money(st.balance)}</div></div><div class="hero-r">${pig(mood, 92)}</div></div>
+  h += `<div class="hero"><div class="hero-top"><div class="hero-l"><div class="lbl">${isCur ? '本月' : mLabel(ym)}結餘</div><div class="big num">${money(st.balance)}</div></div><div class="hero-r" data-act="pigtap" data-mood="${mood}" role="button" aria-label="摸摸寶貝豬">${pig(mood, 92)}</div></div>
     <div class="bubble">${pickMsg(mood)}</div>
     <div class="row"><div class="pill">實際收入<b class="num">${money(st.income)}</b></div><div class="pill">實際支出<b class="num">${money(st.expense)}</b></div></div>
     ${allInc ? `<div class="savings">🐷 撲滿累計存下 ${money(allInc - allExp)}</div>` : ''}</div>`;
@@ -963,7 +989,7 @@ function settingsHTML() {
   </div>
   <div class="sec-t">🔔 通知提醒</div>
   <div class="card" style="padding:4px 14px">
-    <div class="sw-row"><div class="mid"><div class="nm">App 通知</div><div class="sub">${perm === 'granted' && s.sysNotify ? '已開啟 ✓' : perm === 'denied' ? '通知被封鎖了，請到 iPhone 設定 → 通知 → 寶貝記帳 打開' : perm === 'unsupported' ? 'iPhone 要先「加入主畫面」再從主畫面打開，才能開通知（iOS 16.4 以上）' : '打開 App 時跳出預算、繳費等通知'}</div></div><button class="switch ${s.sysNotify && perm === 'granted' ? 'on' : ''}" data-act="notifyperm" aria-label="App 通知"></button></div>
+    <div class="sw-row"><div class="mid"><div class="nm">App 通知</div><div class="sub">${perm === 'granted' && s.sysNotify ? '已開啟 ✓' : perm === 'denied' ? '通知被封鎖了，請到 iPhone 設定 → 通知 → 欸！你很記帳ㄟ！ 打開' : perm === 'unsupported' ? 'iPhone 要先「加入主畫面」再從主畫面打開，才能開通知（iOS 16.4 以上）' : '打開 App 時跳出預算、繳費等通知'}</div></div><button class="switch ${s.sysNotify && perm === 'granted' ? 'on' : ''}" data-act="notifyperm" aria-label="App 通知"></button></div>
     ${swRow('dailyRemind', '每天提醒記帳', '時間到還沒記帳就提醒你', `<input type="time" id="set-time" value="${s.remindTime}">`)}
     ${s.dailyRemind ? `<button class="btn ghost block" data-act="cal-add" data-kind="daily" style="margin:0 0 12px">📅 加到 iPhone 行事曆（每天準時跳通知）</button>` : ''}
     ${swRow('billRemind', '固定支出繳費提醒', '繳費日前提醒你', `<select id="set-lead">${[0, 1, 2, 3, 5].map(d => `<option value="${d}" ${+s.leadDays === d ? 'selected' : ''}>${d ? `前${d}天` : '當天'}</option>`).join('')}</select>`)}
@@ -976,7 +1002,7 @@ function settingsHTML() {
   <button class="btn ghost block" data-act="testnotify" style="margin-top:8px">🐷 試發一則通知</button>
 
   <div class="sec-t">🎨 字體</div>
-  <div class="opt-grid">${FONTS.map(f => `<button class="opt ${s.font === f.id ? 'on' : ''}" data-act="font" data-id="${f.id}"><span class="fp" style="font-family:'${f.family}','Huninn'">寶貝記帳 $520</span><span class="fn">${f.name}・${f.desc}</span></button>`).join('')}</div>
+  <div class="opt-grid">${FONTS.map(f => `<button class="opt ${s.font === f.id ? 'on' : ''}" data-act="font" data-id="${f.id}"><span class="fp" style="font-family:'${f.family}','Huninn'">你很記帳ㄟ $520</span><span class="fn">${f.name}・${f.desc}</span></button>`).join('')}</div>
   <div class="sec-t">🌈 主題色</div>
   <div class="card"><div class="swatches">${THEMES.map(t => `<button class="swatch ${s.theme === t.id ? 'on' : ''}" style="background:${t.color}" data-act="theme" data-id="${t.id}" aria-label="${t.name}"></button>`).join('')}</div></div>
 
@@ -993,7 +1019,7 @@ function settingsHTML() {
   <div class="sec-t">📲 其他</div>
   <div class="btn-row" style="margin-bottom:8px"><button class="btn ghost" data-act="install">加到主畫面教學</button><button class="btn ghost" data-act="welcome">使用說明</button></div>
   <button class="btn danger block" data-act="wipe">清除全部資料</button>
-  <div class="center small muted" style="margin:16px 0 4px">寶貝記帳 v${VERSION}・用愛記帳 💗</div>`;
+  <div class="center small muted" style="margin:16px 0 4px">欸！你很記帳ㄟ！ v${VERSION}・用愛記帳 💗</div>`;
 }
 function openSettings() { FONTS.forEach(loadFont); openSheet('settings', settingsHTML); }
 function applyLook() {
@@ -1088,7 +1114,7 @@ function showReport(ym) {
 
 /* ---------------- 說明 / 安裝 ---------------- */
 function openWelcome() {
-  openModal(`${pig('wow', 110)}<h3 class="sticker">${wob('歡迎來到寶貝記帳！')}</h3>
+  openModal(`${pig('wow', 110)}<h3 class="sticker">${wob('歡迎來到欸！你很記帳ㄟ！')}</h3>
     <ul class="steps">
       <li><span class="n">1</span><span>按下方粉紅色 <b>＋</b>，選分類、輸入金額就記好一筆</span></li>
       <li><span class="n">2</span><span>到 <b>🎯 預計</b> 設定每個分類想花多少、固定收支，跟實際支出即時比對</span></li>
@@ -1100,7 +1126,7 @@ function openWelcome() {
 function openInstall() {
   openModal(`<div style="font-size:46px">📲</div><h3 class="sticker">${wob('加到主畫面')}</h3>
     <ul class="steps">
-      <li><span class="n">1</span><span>用 <b>Safari</b> 打開寶貝記帳的網址</span></li>
+      <li><span class="n">1</span><span>用 <b>Safari</b> 打開「欸！你很記帳ㄟ！」的網址</span></li>
       <li><span class="n">2</span><span>點下方的 <b>分享按鈕</b>（方框加向上箭頭 ⬆️）</span></li>
       <li><span class="n">3</span><span>往下滑，點 <b>「加入主畫面」</b></span></li>
       <li><span class="n">4</span><span>之後從主畫面的 🐷 圖示打開，就能全螢幕使用、開啟通知，資料也比較不會被清掉</span></li>
@@ -1118,20 +1144,20 @@ async function shareOrDownload(name, text, mime) {
   const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 5000);
 }
-function exportJSON() { shareOrDownload(`寶貝記帳備份-${todayStr().replace(/-/g, '')}.json`, JSON.stringify(S, null, 1), 'application/json'); }
+function exportJSON() { shareOrDownload(`你很記帳ㄟ備份-${todayStr().replace(/-/g, '')}.json`, JSON.stringify(S, null, 1), 'application/json'); }
 function exportCSV() {
   const fxName = id => (S.fixed.find(f => f.id === id) || {}).name || '固定';
   const q = s => `"${String(s).replace(/"/g, '""')}"`;
   const rows = [['日期', '類型', '分類', '金額', '備註', '固定項目']].concat(
     S.records.slice().sort((a, b) => a.date.localeCompare(b.date)).map(r => [r.date, r.type === 'expense' ? '支出' : '收入', cat(r.type, r.catId).name, r.amount, r.note, r.fixedId ? fxName(r.fixedId) : '']));
-  shareOrDownload(`寶貝記帳-${todayStr().replace(/-/g, '')}.csv`, '\uFEFF' + rows.map(r => r.map(q).join(',')).join('\r\n'), 'text/csv');
+  shareOrDownload(`你很記帳ㄟ-${todayStr().replace(/-/g, '')}.csv`, '\uFEFF' + rows.map(r => r.map(q).join(',')).join('\r\n'), 'text/csv');
 }
 function importJSON(file) {
   const rd = new FileReader();
   rd.onload = () => {
     let obj;
-    try { obj = JSON.parse(rd.result); } catch (e) { toast('😵 這不是寶貝記帳的備份檔'); return; }
-    if (!obj || !Array.isArray(obj.records) || !obj.cats) { toast('😵 這不是寶貝記帳的備份檔'); return; }
+    try { obj = JSON.parse(rd.result); } catch (e) { toast('😵 這不是記帳的備份檔'); return; }
+    if (!obj || !Array.isArray(obj.records) || !obj.cats) { toast('😵 這不是記帳的備份檔'); return; }
     confirmBox('匯入備份？', `備份裡有 ${obj.records.length} 筆紀錄。<br>匯入後會<b>取代</b>現在手機上的資料喔！`, '匯入', () => {
       S = migrate(obj); save(); applyLook(); closeLayer(sheets.settings && sheets.settings.ov); render(); toast('📥 匯入成功！');
     });
@@ -1156,6 +1182,7 @@ function setMonth(ym) { ui.month = ym; render(true); }
 
 /* ---------------- 事件 ---------------- */
 const A = {
+  pigtap: el => pigTap(el),
   tab: el => { if (el.closest('#layer')) closeLayer(); go(el.dataset.tab); },
   add: el => openEntry({ date: el.dataset.date }),
   rec: el => openEntry({ id: el.dataset.id }),
@@ -1264,8 +1291,22 @@ document.addEventListener('keydown', e => {
   if (e.target.id === 'e-note' && e.key === 'Enter') { e.preventDefault(); e.target.blur(); }
   if (e.key === 'Escape') closeLayer();
 });
+// 自動更新：iPhone 從背景切回 App 時也去檢查新版本（最多 5 分鐘查一次）
+let lastUpdCheck = 0;
+function checkUpdate() {
+  if (!('serviceWorker' in navigator) || Date.now() - lastUpdCheck < 5 * 60 * 1000) return;
+  lastUpdCheck = Date.now();
+  navigator.serviceWorker.getRegistration().then(r => r && r.update()).catch(() => { });
+}
+function applyUpdate() {
+  // 正在記帳、有視窗打開、正在打字時不打擾，等關掉或下次切回來再重新整理
+  const busy = ($('#layer') && $('#layer').children.length) || (document.activeElement && /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName));
+  if (!window.__swPending || window.__swReloaded || busy) return;
+  window.__swReloaded = true; sessionStorage.setItem('justUpdated', '1'); location.reload();
+}
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible') return;
+  applyUpdate(); checkUpdate();
   if (S.meta.lastCheck !== todayStr()) { if (ui.month < curYm()) ui.month = curYm(); dailyCheck(); render(); }
   reminderTick();
 });
@@ -1284,10 +1325,10 @@ function init() {
     const hadCtl = !!navigator.serviceWorker.controller;
     navigator.serviceWorker.addEventListener('controllerchange', () => {
       if (!hadCtl || window.__swReloaded) return;
-      const busy = $('#layer') && $('#layer').children.length;
-      if (!busy) { window.__swReloaded = true; location.reload(); }
+      window.__swPending = true; applyUpdate();
     });
     navigator.serviceWorker.register('sw.js').catch(e => console.warn('SW', e));
+    if (sessionStorage.getItem('justUpdated')) { sessionStorage.removeItem('justUpdated'); setTimeout(() => toast(`✨ 已經自動更新到最新版 v${VERSION}`, 2600), 900); }
   }
 }
 init();
