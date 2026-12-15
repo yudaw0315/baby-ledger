@@ -310,10 +310,16 @@ function budgetCheck(before, after, catId, ym) {
   else if (hc) alerts.push({ mood: 'worried', icon: c.emoji, title: `「${c.name}」預算用了 ${Math.round(aC / planC * 100)}%`, body: `預計 ${money(planC)}，還剩 ${money(planC - aC)} 可以花喔`, key: `bud:${ym}:${catId}:${hc}` });
   if (ht === 100) alerts.push({ mood: 'cry', icon: '🚨', title: '這個月的實際支出超過預計了！', body: `預計 ${money(after.plannedExp)}，已花 ${money(after.expense)}，超出 ${money(after.expense - after.plannedExp)}`, key: `tot:${ym}:100` });
   else if (ht) alerts.push({ mood: 'worried', icon: '⚠️', title: `本月預計支出已用 ${Math.round(after.expense / after.plannedExp * 100)}%`, body: `還剩 ${money(after.plannedExp - after.expense)}，月底前要省著點花喔`, key: `tot:${ym}:${ht}` });
-  const fresh = alerts.filter(a => pushNotice(a.icon, a.title, a.body, true, a.key, 'stats'));
+  const fresh = alerts.filter(a => pushNotice(a.icon, a.title, a.body, true, a.key, 'plan'));
   if (fresh.length) {
     const a = fresh[fresh.length - 1];
-    setTimeout(() => openModal(`${pig(a.mood, 100)}<h3 class="sticker">${wob(a.title)}</h3><p>${esc(a.body)}${fresh.length > 1 ? `<br>${esc(fresh[0].title)}` : ''}</p><button class="btn block" data-act="close">知道了，我會省一點 💪</button>`), 450);
+    setTimeout(() => openModal(`${pig(a.mood, 100)}<h3 class="sticker">${wob(a.title)}</h3><p>${esc(a.body)}${fresh.length > 1 ? `<br>${esc(fresh[0].title)}` : ''}</p><div class="btn-row"><button class="btn ghost" data-act="close">知道了 💪</button><button class="btn" data-act="tab" data-tab="plan">看預計</button></div>`), 450);
+  } else {
+    // 已經超過預計還繼續花：每記一筆都再提醒一次（小提示，不跳大視窗）
+    const msgs = [];
+    if (catId && planC > 0 && aC > planC && aC > bC) msgs.push(`${c.emoji} ${esc(c.name)}已超出預計 ${money(aC - planC)}`);
+    if (after.plannedExp > 0 && after.expense > after.plannedExp && after.expense > before.expense) msgs.push(`🚨 這個月已超出預計 ${money(after.expense - after.plannedExp)}`);
+    if (msgs.length) setTimeout(() => toast(`⚠️ ${msgs.join('<br>')}`, 3200), 1300);
   }
 }
 function dailyCheck(force) {
@@ -507,7 +513,7 @@ function renderHome() {
     h += `<div class="banner"><span class="bi">✏️</span><span class="grow">今天還沒記帳喔～花了什麼呢？</span><button data-act="add">記一筆</button></div>`;
 
   // 預計 vs 實際
-  h += `<div class="card"><div class="card-t">🎯 <span class="grow thick">預計 vs 實際支出</span><button class="more" data-act="tab" data-tab="plan">調整計畫</button></div>`;
+  h += `<div class="card"><div class="card-t">🎯 <span class="grow thick">預計 vs 實際支出</span><button class="more" data-act="tab" data-tab="plan">看預計</button></div>`;
   if (st.plannedExp > 0) {
     const p = st.expense / st.plannedExp, left = st.plannedExp - st.expense;
     h += `<div class="prog ${progCls(p)}"><i style="width:${Math.min(100, p * 100).toFixed(1)}%"></i></div>
@@ -519,7 +525,7 @@ function renderHome() {
     }
     h += `<div class="small muted" style="margin-top:10px">💡 預計只是你的計畫；結餘和花費都只算你實際記的帳。預計結餘 ${money(st.plannedBal)}</div>`;
   } else {
-    h += `<div class="empty">${pig('hello', 64)}還沒設定預計支出喔～<br>設定好每個分類要花多少，我會幫你盯預算！</div><button class="btn block" data-act="tab" data-tab="plan" style="margin-top:8px">去設定計畫 📝</button>`;
+    h += `<div class="empty">${pig('hello', 64)}還沒設定預計支出喔～<br>設定好每個分類要花多少，我會幫你盯預算！</div><button class="btn block" data-act="tab" data-tab="plan" style="margin-top:8px">去設定預計 🎯</button>`;
   }
   h += `</div>`;
 
@@ -689,7 +695,7 @@ function renderStats() {
   return h;
 }
 
-/* ---------------- 計畫 ---------------- */
+/* ---------------- 預計（原本的計畫） ---------------- */
 function formulaHTML(st) {
   return `<div class="formula">
     <div class="fbox">💰 預計收入<b class="num">${money(st.plannedInc)}</b></div><span class="op">−</span>
@@ -697,17 +703,58 @@ function formulaHTML(st) {
     <div class="fbox">🎯 預計花費<b class="num">${money(st.budgetTotal)}</b></div><span class="op">=</span>
     <div class="fbox res">🐷 預計結餘<b class="num">${money(st.plannedBal)}</b></div></div>`;
 }
+/* 預計 vs 實際：即時比對 */
+function pvPace(st) {
+  // 只在進行中的這個月：照預計「到今天大約該花多少」、照目前速度「這個月會花多少」
+  const ym = st.ym, N = pDays(ym), de = daysElapsed(ym), t = todayStr();
+  const fixedDue = st.fxE.filter(f => dueDate(f, ym) <= t).reduce((a, f) => a + f.amount, 0);
+  const expectNow = Math.round(fixedDue + st.budgetTotal * de / N);
+  const unpaidFixed = st.fxE.filter(f => !['paid', 'skip'].includes(fixedStatus(f, ym).st)).reduce((a, f) => a + f.amount, 0);
+  const proj = Math.round((st.expense - st.varExp) + unpaidFixed + (de ? st.varExp / de * N : 0));
+  return { N, de, expectNow, proj };
+}
+function pvSumHTML(st) {
+  const ym = st.ym, isCur = ym === curYm();
+  if (st.plannedExp <= 0) return `<div class="empty">${pig('hello', 64)}還沒有預計支出～<br>在下面填每個分類想花多少，<br>我會跟你的實際支出即時比對！</div>`;
+  const p = st.expense / st.plannedExp, left = st.plannedExp - st.expense;
+  let h = `<div class="pv-big"><div><span>實際支出</span><b class="num ${left < 0 ? 'neg' : ''}">${money(st.expense)}</b></div><div class="pv-vs">vs</div><div><span>預計支出</span><b class="num">${money(st.plannedExp)}</b></div></div>
+    <div class="prog ${progCls(p)}"><i style="width:${Math.min(100, p * 100).toFixed(1)}%"></i></div>
+    <div class="pv-state ${left < 0 ? 'over' : p >= S.settings.alertPct / 100 ? 'warn' : ''}">${left >= 0 ? `已用 ${Math.round(p * 100)}%・還剩 <b class="num">${money(left)}</b>` : `🚨 已經超出預計 <b class="num">${money(-left)}</b>`}</div>`;
+  if (isCur) {
+    const k = pvPace(st), d = st.expense - k.expectNow;
+    h += `<div class="tip ${d > 0 ? 'warn' : ''}">📍 第 ${k.de}／${k.N} 天：照預計到今天約花 ${money(k.expectNow)}，${d > 0 ? `你多花了 <b class="num">${money(d)}</b>` : `你少花了 <b class="num">${money(-d)}</b> 👍`}</div>`;
+    if (k.de >= 3) { const dp = k.proj - st.plannedExp; h += `<div class="tip ${dp > 0 ? 'over' : ''}">🔮 照目前速度，這個月大約會花 ${money(k.proj)}，${dp > 0 ? `會超出預計 <b class="num">${money(dp)}</b>` : `還在預計內 ✨`}</div>`; }
+  }
+  const rows = S.cats.expense.map(c => ({ c, plan: catPlan(st, c.id), act: catActual(st, c.id) })).filter(x => x.plan > 0 || x.act > 0);
+  const over = rows.filter(x => x.act > x.plan), warn = rows.filter(x => x.plan > 0 && x.act <= x.plan && x.act / x.plan >= S.settings.alertPct / 100);
+  if (over.length || warn.length) h += `<div class="pv-flags">${over.map(x => `<span class="flag over">${x.c.emoji} ${esc(x.c.name)} ${x.plan ? `超出 ${money(x.act - x.plan)}` : `沒設預計，已花 ${money(x.act)}`}</span>`).join('')}${warn.map(x => `<span class="flag warn">${x.c.emoji} ${esc(x.c.name)} 用了 ${Math.round(x.act / x.plan * 100)}%</span>`).join('')}</div>`;
+  return h;
+}
+function pvDynHTML(st, c) {
+  const plan = catPlan(st, c.id), act = catActual(st, c.id), fx = plan - (+st.budget[c.id] || 0);
+  if (!plan) return `<div class="pv-bot"><span>實際 ${money(act)}</span><span class="${act ? 'neg' : ''}">${act ? '還沒設預計' : '　'}</span></div>`;
+  const p = act / plan, d = plan - act;
+  return `<div class="prog thin ${progCls(p)}"><i style="width:${Math.min(100, p * 100).toFixed(1)}%"></i></div>
+    <div class="pv-bot"><span>實際 <b class="num">${money(act)}</b>／預計 ${money(plan)}${fx ? `（含固定 ${money(fx)}）` : ''}</span><span class="${d < 0 ? 'neg' : p >= S.settings.alertPct / 100 ? 'warnc' : ''}">${d >= 0 ? `剩 ${money(d)}` : `超出 ${money(-d)}`}</span></div>`;
+}
+function pvRow(st, c) {
+  const v = +st.budget[c.id] || 0;
+  return `<div class="pv-row"><div class="pv-head">${ico(c)}<span class="nm">${esc(c.name)}</span><label class="pv-in"><span>預計</span><input type="text" inputmode="numeric" pattern="[0-9]*" placeholder="0" data-bud="${c.id}" value="${v || ''}" aria-label="${esc(c.name)}預計支出"></label></div><div id="pvd-${c.id}">${pvDynHTML(st, c)}</div></div>`;
+}
 function renderPlan() {
-  const ym = ui.month, st = monthStats(ym), prev = monthStats(ymAdd(ym, -1));
-  let h = header('每月計畫', bellGear()) + monthSw();
-  h += `<div class="card"><div class="sw-row" style="padding:2px 0"><div class="mid"><div class="nm">📆 每月區間</div><div class="sub">每月 ${MSD} 號算到隔月 ${MSD === 1 ? '月底' : (MSD - 1) + ' 號'}，不會重疊。<br>${mLabel(ym)}的帳＝${pRange(ym)}</div></div>${msdSelect('plan-msd')}</div></div>`;
-  h += `<div class="card"><div class="card-t">✨ <span class="grow thick">${mLabel(ym)}預計結餘</span></div><div id="plan-formula">${formulaHTML(st)}</div></div>`;
+  const ym = ui.month, st = monthStats(ym), isCur = ym === curYm();
+  let h = header('預計支出', bellGear()) + monthSw();
 
-  h += `<div class="card"><div class="card-t">💰 <span class="grow thick">每月固定收入</span><span class="small muted">${money(st.fixedInc)}</span></div>`;
-  h += st.fxI.length ? st.fxI.map(f => fixedRow(f, ym)).join('') : `<div class="small muted" style="padding:2px 4px">薪水、零用錢這類每個月固定進來的錢</div>`;
-  h += `<button class="add-line" data-act="fxnew" data-type="income">＋ 新增固定收入</button></div>`;
+  h += `<div class="card"><div class="card-t">🎯 <span class="grow thick">預計 vs 實際</span>${isCur ? '<span class="live"><i></i>即時比對</span>' : ''}</div><div id="pv-sum">${pvSumHTML(st)}</div></div>`;
 
-  h += `<div class="card"><div class="card-t">📌 <span class="grow thick">每月固定支出</span><span class="small muted">${money(st.fixedExp)}</span></div>`;
+  const used = S.cats.expense.filter(c => catPlan(st, c.id) > 0 || catActual(st, c.id) > 0), rest = S.cats.expense.filter(c => !used.includes(c));
+  h += `<div class="card"><div class="card-t">📋 <span class="grow thick">各分類 預計 vs 實際</span></div>
+    <div class="small muted" style="margin:-4px 2px 6px;line-height:1.5">在「預計」填這個月想花多少（固定支出會自動加進去）。每記一筆實際支出，這裡馬上更新；設一次之後每個月沿用。</div>`;
+  h += used.map(c => pvRow(st, c)).join('');
+  if (rest.length) h += `<details class="pv-more" ${used.length ? '' : 'open'}><summary>其他分類（還沒設預計、也還沒花）${rest.length} 個</summary>${rest.map(c => pvRow(st, c)).join('')}</details>`;
+  h += `<div class="kv" style="margin-top:8px;font-size:15px"><span>預計花費合計（不含固定）</span><b class="num" id="bud-total">${money(st.budgetTotal)}</b></div></div>`;
+
+  h += `<div class="card"><div class="card-t">📌 <span class="grow thick">每月固定支出</span><span class="small muted">預計 ${money(st.fixedExp)}</span></div>`;
   h += st.fxE.length ? st.fxE.map(f => fixedRow(f, ym)).join('') : `<div class="small muted" style="padding:2px 4px">房租、電話費、保險、訂閱…每個月都要付的</div>`;
   h += `<button class="add-line" data-act="fxnew" data-type="expense">＋ 新增固定支出</button>`;
   if (st.fxE.length) h += `<button class="btn ghost block" data-act="cal-add" data-kind="bills" style="margin-top:8px">📅 把繳費日加到 iPhone 行事曆提醒</button>`;
@@ -715,14 +762,12 @@ function renderPlan() {
   if (inactive.length) h += `<div class="small muted" style="margin-top:10px">已停用：${inactive.map(f => `<a data-act="fxedit" data-id="${f.id}" style="color:var(--pri-deep);text-decoration:underline">${esc(f.name)}</a>`).join('、')}</div>`;
   h += `</div>`;
 
-  h += `<div class="card"><div class="card-t">🎯 <span class="grow thick">預計支出（每個分類想花多少）</span></div>
-    <div class="small muted" style="margin:-4px 2px 8px;line-height:1.5">填「變動花費」的預算就好，固定支出會算進預計支出。這只是計畫，實際花費以你記的帳為準。這個月的設定會沿用到之後的月份。</div>`;
-  h += S.cats.expense.map(c => {
-    const v = +st.budget[c.id] || 0, fx = st.fxE.filter(f => f.catId === c.id).reduce((a, f) => a + f.amount, 0), last = catActual(prev, c.id);
-    const sub = [fx ? `固定 ${money(fx)}` : '', `上月花 ${money(last)}`].filter(Boolean).join('・');
-    return `<div class="bud">${ico(c)}<div class="mid"><div class="nm">${esc(c.name)}</div><div class="sub">${sub}</div></div><input type="text" inputmode="numeric" pattern="[0-9]*" placeholder="0" data-bud="${c.id}" value="${v || ''}" aria-label="${esc(c.name)}預計支出"></div>`;
-  }).join('');
-  h += `<div class="kv" style="margin-top:8px;font-size:15px"><span>預計花費合計</span><b class="num" id="bud-total">${money(st.budgetTotal)}</b></div></div>`;
+  h += `<div class="card"><div class="card-t">💰 <span class="grow thick">每月固定收入</span><span class="small muted">預計 ${money(st.fixedInc)}</span></div>`;
+  h += st.fxI.length ? st.fxI.map(f => fixedRow(f, ym)).join('') : `<div class="small muted" style="padding:2px 4px">薪水、零用錢這類每個月固定進來的錢</div>`;
+  h += `<button class="add-line" data-act="fxnew" data-type="income">＋ 新增固定收入</button></div>`;
+
+  h += `<div class="card"><div class="card-t">✨ <span class="grow thick">${mLabel(ym)}預計結餘</span></div><div id="plan-formula">${formulaHTML(st)}</div></div>`;
+  h += `<div class="card"><div class="sw-row" style="padding:2px 0"><div class="mid"><div class="nm">📆 每月區間</div><div class="sub">每月 ${MSD} 號算到隔月 ${MSD === 1 ? '月底' : (MSD - 1) + ' 號'}，不會重疊。<br>${mLabel(ym)}的帳＝${pRange(ym)}</div></div>${msdSelect('plan-msd')}</div></div>`;
   return h;
 }
 
@@ -760,6 +805,7 @@ function entryHTML() {
       <button class="${E.type === 'income' ? 'on' : ''}" data-act="etype" data-type="income">💰 收入</button></div>
       <button class="x-btn" data-act="close" aria-label="關閉">✕</button></div>
     <div class="amount-box" id="e-amtbox"><span id="e-ico">${ico(c)}</span><div class="mid"><div class="expr" id="e-expr"></div><div class="amt num ${E.type === 'expense' ? 'exp' : 'inc'}" id="e-amt">$0</div></div></div>
+    <div class="bud-hint" id="e-bud"></div>
     <div class="cat-grid" id="e-cats">${S.cats[E.type].map(x => `<button class="cat-b ${x.id === E.catId ? 'on' : ''}" data-act="ecat" data-id="${x.id}">${ico(x)}<span>${esc(x.name)}</span></button>`).join('')}
       <button class="cat-b" data-act="catmgr" data-type="${E.type}"><span class="cat-ico" style="background:var(--pri-softer)">⚙️</span><span>編輯分類</span></button></div>
     <div class="entry-row"><label class="date-chip">📅 <span id="e-date">${dateChip(E.date)}</span><input type="date" id="e-datein" value="${E.date}"></label>
@@ -768,6 +814,26 @@ function entryHTML() {
     <div class="keypad">${keys.map(k => `<button class="${'+-⌫C'.includes(k) ? 'op' : ''}" data-act="key" data-k="${k}">${{ '-': '−', '+': '＋' }[k] || k}</button>`).join('')}<button class="ok" data-act="esave">${E.id ? '儲存' : '完成'} ✓</button></div>
     ${E.id ? `<button class="del-link" data-act="edel">🗑️ 刪除這筆紀錄</button>` : ''}`;
 }
+// 記帳時即時比對：這個分類預計多少、已經花多少、記這筆之後剩多少／會不會超過
+function budHint(amt) {
+  const el = $('#e-bud'); if (!el) return;
+  if (E.type !== 'expense') { el.className = 'bud-hint'; el.innerHTML = ''; return; }
+  const ym = periodOf(E.date), st = monthStats(ym), c = cat('expense', E.catId);
+  const orig = E.id && S.records.find(r => r.id === E.id);
+  const same = orig && orig.type === 'expense' && periodOf(orig.date) === ym;
+  const plan = catPlan(st, c.id), act = catActual(st, c.id) - (same && orig.catId === c.id ? orig.amount : 0);
+  const totAfter = st.expense - (same ? orig.amount : 0) + amt;
+  const when = ym !== curYm() ? `（${mLabel(ym)}的帳）` : '';
+  let cls = '', txt;
+  if (!plan) { cls = 'none'; txt = `🎯 ${esc(c.name)}還沒設預計${when}，已花 ${money(act)}${amt ? `，記這筆後 ${money(act + amt)}` : ''}`; }
+  else {
+    const after = act + amt, left = plan - after;
+    if (left < 0) { cls = 'over'; txt = `⚠️ ${esc(c.name)}預計 ${money(plan)}${when}，${act > plan ? `已經超出 ${money(act - plan)}，` : ''}記這筆會超出 ${money(-left)}`; }
+    else { cls = after / plan >= S.settings.alertPct / 100 ? 'warn' : ''; txt = `🎯 ${esc(c.name)}預計 ${money(plan)}${when}・已花 ${money(act)}${amt ? ` → 記這筆後剩 ${money(left)}` : `・還剩 ${money(plan - act)}`}`; }
+  }
+  if (st.plannedExp > 0 && totAfter > st.plannedExp && amt) { cls = 'over'; txt += `<br>🚨 整個月會超出預計 ${money(totAfter - st.plannedExp)}`; }
+  el.className = `bud-hint ${cls}`; el.innerHTML = txt;
+}
 function updateAmount() {
   const v = evalExpr(E.expr);
   const ex = $('#e-expr'), am = $('#e-amt'); if (!am) return;
@@ -775,6 +841,7 @@ function updateAmount() {
   ex.textContent = /[+-]/.test(E.expr) ? E.expr.replace(/-/g, ' − ').replace(/\+/g, ' ＋ ')
     : fx ? `📌 ${fx.name}・預計 ${money(fx.amount)}，實際多少就打多少` : '';
   am.textContent = '$' + fmt(v);
+  budHint(v);
 }
 function keyPress(k) {
   // 帶入的金額（預計金額或修改舊紀錄）：第一個數字直接取代，不用先按 C
@@ -861,7 +928,7 @@ function saveFixed() {
   render();
 }
 function deleteFixed() {
-  confirmBox('刪除這個固定項目？', '過去的紀錄會保留，但計畫裡就不會再出現了。<br>只是暫時不用的話，可以關掉「啟用中」就好喔！', '刪除', () => {
+  confirmBox('刪除這個固定項目？', '過去的紀錄會保留，但預計裡就不會再出現了。<br>只是暫時不用的話，可以關掉「啟用中」就好喔！', '刪除', () => {
     S.fixed = S.fixed.filter(f => f.id !== F.id); save(); closeLayer(sheets.fixed && sheets.fixed.ov); toast('🗑️ 已刪除'); render();
   }, true);
 }
@@ -1024,7 +1091,7 @@ function openWelcome() {
   openModal(`${pig('wow', 110)}<h3 class="sticker">${wob('歡迎來到寶貝記帳！')}</h3>
     <ul class="steps">
       <li><span class="n">1</span><span>按下方粉紅色 <b>＋</b>，選分類、輸入金額就記好一筆</span></li>
-      <li><span class="n">2</span><span>到 <b>📝 計畫</b> 設定每月收入、固定支出、每個分類的預計支出</span></li>
+      <li><span class="n">2</span><span>到 <b>🎯 預計</b> 設定每個分類想花多少、固定收支，跟實際支出即時比對</span></li>
       <li><span class="n">3</span><span>按右上角 <b>⚙️</b> 打開通知、把提醒加到行事曆</span></li>
       <li><span class="n">4</span><span>用 Safari 把我 <b>加入主畫面</b>，就像真的 App 一樣 📲</span></li>
     </ul>
@@ -1089,7 +1156,7 @@ function setMonth(ym) { ui.month = ym; render(true); }
 
 /* ---------------- 事件 ---------------- */
 const A = {
-  tab: el => go(el.dataset.tab),
+  tab: el => { if (el.closest('#layer')) closeLayer(); go(el.dataset.tab); },
   add: el => openEntry({ date: el.dataset.date }),
   rec: el => openEntry({ id: el.dataset.id }),
   mprev: () => setMonth(ymAdd(ui.month, -1)),
@@ -1106,7 +1173,7 @@ const A = {
   ecat: el => {
     E.catId = el.dataset.id;
     $$('#e-cats .cat-b').forEach(b => b.classList.toggle('on', b.dataset.id === E.catId));
-    $('#e-ico').innerHTML = ico(cat(E.type, E.catId)); $('#e-chips').innerHTML = noteChips();
+    $('#e-ico').innerHTML = ico(cat(E.type, E.catId)); $('#e-chips').innerHTML = noteChips(); budHint(evalExpr(E.expr));
   },
   key: el => keyPress(el.dataset.k),
   enote: el => { const n = $('#e-note'); n.value = el.dataset.n; },
@@ -1164,7 +1231,7 @@ document.addEventListener('click', e => {
 });
 document.addEventListener('change', e => {
   const t = e.target;
-  if (t.id === 'e-datein' && t.value) { E.date = t.value; $('#e-date').textContent = dateChip(E.date); }
+  if (t.id === 'e-datein' && t.value) { E.date = t.value; $('#e-date').textContent = dateChip(E.date); budHint(evalExpr(E.expr)); }
   else if (t.id === 'set-time') { S.settings.remindTime = t.value || '21:00'; save(); }
   else if (t.id === 'set-lead') { S.settings.leadDays = +t.value; save(); }
   else if (t.id === 'set-pct') { S.settings.alertPct = +t.value; save(); }
@@ -1184,9 +1251,13 @@ document.addEventListener('input', e => {
     if (String(v || '') !== t.value) t.value = v || '';
     setBudget(ui.month, t.dataset.bud, v);
     clearTimeout(budTimer); budTimer = setTimeout(save, 300);
+    // 改預計金額時，比對結果馬上跟著變（不重畫整頁，才不會打斷輸入）
     const st = monthStats(ui.month);
     $('#bud-total').textContent = money(st.budgetTotal);
     $('#plan-formula').innerHTML = formulaHTML(st);
+    const sum = $('#pv-sum'), dyn = $(`#pvd-${t.dataset.bud}`);
+    if (sum) sum.innerHTML = pvSumHTML(st);
+    if (dyn) dyn.innerHTML = pvDynHTML(st, cat('expense', t.dataset.bud));
   } else if (t.id === 'fe-amt') { t.value = t.value.replace(/\D/g, ''); }
 });
 document.addEventListener('keydown', e => {
