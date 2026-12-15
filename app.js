@@ -4,7 +4,7 @@
    資料只存在這支手機（localStorage），可匯出備份
    ========================================================= */
 const KEY = 'babyLedger.v1';
-const VERSION = '1.6.0';
+const VERSION = '1.6.1';
 
 /* ---------------- 小工具 ---------------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -841,11 +841,21 @@ function pvPace(st) {
   const proj = Math.round((st.expense - st.varExp) + unpaidFixed + (de ? st.varExp / de * N : 0));
   return { N, de, expectNow, proj };
 }
+// 預計支出是哪幾項加起來的：每月固定支出＋自己在各分類填的預計
+function plannedPartsHTML(st) {
+  const bud = Object.entries(st.budget).filter(([k, v]) => +v > 0 && S.cats.expense.some(c => c.id === k));
+  const names = a => a.slice(0, 3).join('、') + (a.length > 3 ? ` 等 ${a.length} 項` : '');
+  return `<div class="pv-parts">
+    <button class="pv-part" data-act="pvjump" data-to="fx-card"><span>📌 每月固定支出${st.fxE.length ? `（${esc(names(st.fxE.map(f => `${f.name} ${money(f.amount)}`)))}）` : '（沒有）'}</span><b class="num">${money(st.fixedExp)}</b></button>
+    <button class="pv-part" data-act="pvjump" data-to="bud-card"><span>🎯 你在分類填的預計${bud.length ? `（${esc(names(bud.map(([k, v]) => `${cat('expense', k).name} ${money(+v)}`)))}）` : '（還沒填）'}</span><b class="num">${money(st.budgetTotal)}</b></button>
+    <div class="pv-note">預計支出＝這兩個加起來。點一下就跳到下面的明細，可以改金額或刪掉</div></div>`;
+}
 function pvSumHTML(st) {
   const ym = st.ym, isCur = ym === curYm();
   if (st.plannedExp <= 0) return `<div class="empty">${pig('hello', 64)}還沒有預計支出～<br>在下面填每個分類想花多少，<br>我會跟你的實際支出即時比對！</div>`;
   const p = st.expense / st.plannedExp, left = st.plannedExp - st.expense;
   let h = `<div class="pv-big"><div><span>實際支出</span><b class="num ${left < 0 ? 'neg' : ''}">${money(st.expense)}</b></div><div class="pv-vs">vs</div><div><span>預計支出</span><b class="num">${money(st.plannedExp)}</b></div></div>
+    ${plannedPartsHTML(st)}
     <div class="prog ${progCls(p)}"><i style="width:${Math.min(100, p * 100).toFixed(1)}%"></i></div>
     <div class="pv-state ${left < 0 ? 'over' : p >= S.settings.alertPct / 100 ? 'warn' : ''}">${left >= 0 ? `已用 ${Math.round(p * 100)}%・還剩 <b class="num">${money(left)}</b>` : `🚨 已經超出預計 <b class="num">${money(-left)}</b>`}</div>`;
   if (isCur) {
@@ -876,7 +886,7 @@ function renderPlan() {
   h += `<div class="card"><div class="card-t">🎯 <span class="grow thick">預計 vs 實際</span>${isCur ? '<span class="live"><i></i>即時比對</span>' : ''}</div><div id="pv-sum">${pvSumHTML(st)}</div></div>`;
 
   const used = S.cats.expense.filter(c => catPlan(st, c.id) > 0 || catActual(st, c.id) > 0 || c.id === ui.planNew), rest = S.cats.expense.filter(c => !used.includes(c));
-  h += `<div class="card"><div class="card-t">📋 <span class="grow thick">各分類 預計 vs 實際</span></div>
+  h += `<div class="card" id="bud-card"><div class="card-t">📋 <span class="grow thick">各分類 預計 vs 實際</span></div>
     <div class="small muted" style="margin:-4px 2px 6px;line-height:1.5">在「預計」填這個月想花多少（固定支出會自動加進去）。每記一筆實際支出，這裡馬上更新；設一次之後每個月沿用。</div>`;
   h += used.map(c => pvRow(st, c)).join('');
   if (rest.length) h += `<details class="pv-more" ${used.length ? '' : 'open'}><summary>其他分類（還沒設預計、也還沒花）${rest.length} 個</summary>${rest.map(c => pvRow(st, c)).join('')}</details>`;
@@ -884,7 +894,7 @@ function renderPlan() {
     <div class="center" style="margin-top:4px"><button class="del-link" style="color:var(--muted)" data-act="catmgr" data-type="expense">✏️ 改名字、排順序、刪除項目</button></div>`;
   h += `<div class="kv" style="margin-top:8px;font-size:15px"><span>預計花費合計（不含固定）</span><b class="num" id="bud-total">${money(st.budgetTotal)}</b></div></div>`;
 
-  h += `<div class="card"><div class="card-t">📌 <span class="grow thick">每月固定支出</span><span class="small muted">預計 ${money(st.fixedExp)}</span></div>`;
+  h += `<div class="card" id="fx-card"><div class="card-t">📌 <span class="grow thick">每月固定支出</span><span class="small muted">預計 ${money(st.fixedExp)}</span></div>`;
   h += st.fxE.length ? st.fxE.map(f => fixedRow(f, ym)).join('') : `<div class="small muted" style="padding:2px 4px">房租、電話費、保險、訂閱…每個月都要付的</div>`;
   h += `<button class="add-line" data-act="fxnew" data-type="expense">＋ 新增固定支出</button>`;
   if (st.fxE.length) h += `<button class="btn ghost block" data-act="cal-add" data-kind="bills" style="margin-top:8px">📅 把繳費日加到 iPhone 行事曆提醒</button>`;
@@ -1497,6 +1507,7 @@ function setMonth(ym) { ui.month = ym; render(true); }
 /* ---------------- 事件 ---------------- */
 const A = {
   pigtap: el => pigTap(el),
+  pvjump: el => { const c = document.getElementById(el.dataset.to); if (!c) return; window.scrollTo(0, c.getBoundingClientRect().top + window.scrollY - 12); c.classList.remove('flash'); void c.offsetWidth; c.classList.add('flash'); setTimeout(() => c.classList.remove('flash'), 1300); },
   dancepick: el => { S.settings.dance = el.dataset.id; save(); document.querySelectorAll('.dance-opt').forEach(b => b.classList.toggle('on', b === el)); playDance($('.dance-stage .mascot'), el.dataset.id === 'mix' ? DANCES[danceN++ % DANCES.length].id : el.dataset.id); },
   dancepreview: el => playDance($('.mascot', el), pickDance()),
   tab: el => { if (el.closest('#layer')) closeLayer(); go(el.dataset.tab); },

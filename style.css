@@ -542,3 +542,12 @@ b { font-weight: normal; }
 .dance-opts { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
 .dance-opt { background: var(--card); border: 2.5px solid var(--line); border-radius: 999px; padding: 7px 12px; font-size: 14px; color: inherit; }
 .dance-opt.on { border-color: var(--pri); background: var(--pri-softer); }
+/* 預計支出的組成明細 */
+.pv-parts { margin: 2px 0 12px; padding: 6px 12px 8px; background: var(--pri-softer); border-radius: 14px; }
+.pv-part { display: flex; width: 100%; justify-content: space-between; align-items: baseline; gap: 10px; padding: 7px 0; background: none; border: 0; font-size: 14px; color: inherit; text-align: left; }
+.pv-part span { min-width: 0; line-height: 1.45; }
+.pv-part b { flex: none; font-size: 16px; }
+.pv-part + .pv-part { border-top: 1.5px dashed var(--line); }
+.pv-note { font-size: 12px; color: var(--muted); margin-top: 2px; line-height: 1.5; }
+.card.flash { animation: cardFlash 1.2s ease-out; }
+@keyframes cardFlash { 0%, 30% { box-shadow: 0 0 0 4px var(--pri); } 100% { box-shadow: 0 0 0 0 transparent; } }
