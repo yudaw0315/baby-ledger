@@ -4,7 +4,7 @@
    資料只存在這支手機（localStorage），可匯出備份
    ========================================================= */
 const KEY = 'babyLedger.v1';
-const VERSION = '1.1.0';
+const VERSION = '1.2.0';
 
 /* ---------------- 小工具 ---------------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -718,6 +718,9 @@ function renderStats() {
     <div class="kv"><span>記帳筆數</span><b class="num">${st.recs.length} 筆</b></div>
     <div class="kv"><span>有記帳的天數</span><b class="num">${new Set(st.recs.map(r => r.date)).size} 天</b></div>
     <div class="kv"><span>固定支出 / 變動支出</span><b class="num">${money(st.expense - st.varExp)} / ${money(st.varExp)}</b></div></div>`;
+  h += `<div class="card"><div class="card-t">📄 <span class="grow thick">${mLabel(ym)}結算報告</span></div>
+    <div class="small muted" style="margin:-4px 2px 10px;line-height:1.5">一頁 A4：收支、預計 vs 實際、各分類、每日花費、花最多的 5 筆。可以存成 PDF、圖片，或匯出 Excel。</div>
+    <button class="btn block" data-act="rpopen" data-ym="${ym}">📄 匯出 ${mLabel(ym)}結算</button></div>`;
   return h;
 }
 
@@ -1109,7 +1112,205 @@ function showReport(ym) {
     ${plan}${cmp}
     ${top.length ? `<div class="rank">${top.map((x, i) => `<div class="legend-row">${ico(x.c)}<div class="mid"><div class="top" style="margin:0"><span>${['🥇', '🥈', '🥉'][i]} ${esc(x.c.name)}</span><b class="num">${money(x.v)}</b></div></div></div>`).join('')}</div>` : ''}
     <p>${good ? `這個月存下 ${money(st.balance)}，你是存錢小天才 🎉` : `這個月透支了 ${money(-st.balance)}，下個月一起加油 💪`}</p>
+    <button class="btn ghost block" data-act="rpopen" data-ym="${ym}" style="margin-bottom:10px">📄 匯出這份結算（PDF／圖片／Excel）</button>
     <div class="btn-row"><button class="btn ghost" data-act="close">關閉</button><button class="btn" data-act="seereport" data-ym="${ym}">看詳細統計</button></div>`);
+}
+
+/* ---------------- 每月結算報告：一頁 A4（PDF／圖片／Excel） ---------------- */
+const RW = 1240, RH = 1754, RK = 1.4; // A4 直式，150dpi 的版面再放大 1.4 倍讓字更清楚
+let RP = null, RPYM = null; // 目前做好的報告 { ym, pdf, png }、正在看的月份
+function reportData(ym) {
+  const st = monthStats(ym), pv = monthStats(ymAdd(ym, -1));
+  const cats = S.cats.expense.map(c => ({ c, plan: catPlan(st, c.id), act: catActual(st, c.id) }))
+    .filter(x => x.plan || x.act).sort((a, b) => b.act - a.act || b.plan - a.plan);
+  const N = pDays(ym), p0 = pStart(ym), days = Array(N).fill(0);
+  st.exp.filter(r => !r.fixedId).forEach(r => { const i = daysBetween(p0, r.date); if (i >= 0 && i < N) days[i] += r.amount; });
+  const fx = st.fxE.map(f => { const s = fixedStatus(f, ym); return { f, paid: s.st === 'paid', rec: s.st === 'paid' ? S.records.find(r => r.id === s.rid) : null }; });
+  const top = st.exp.slice().sort((a, b) => b.amount - a.amount).slice(0, 5);
+  const de = daysElapsed(ym) || N;
+  let mood = st.balance >= 0 ? 'happy' : 'worried';
+  if (st.plannedExp > 0) { const p = st.expense / st.plannedExp; mood = p <= .85 ? (st.balance >= 0 ? 'wow' : 'happy') : p <= 1 ? 'ok' : 'cry'; }
+  return { ym, st, pv, cats, days, p0, N, fx, top, de, mood };
+}
+function svgImage(svg) {
+  return new Promise(res => {
+    const img = new Image();
+    img.onload = () => res(img); img.onerror = () => res(null);
+    img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg.replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" '));
+  });
+}
+function drawReport(ctx, d, pigImg, collect) {
+  const fam = `"${fontOf(S.settings.font).family}", "Huninn", "PingFang TC", sans-serif`;
+  const css = getComputedStyle(document.body);
+  const PRI = css.getPropertyValue('--pri').trim() || '#FF8FB8', DEEP = css.getPropertyValue('--pri-deep').trim() || '#F0679A';
+  const INK = '#5A3A48', MUTED = '#A88A98', GREEN = '#2FAE7C', RED = '#EE4F75', ORANGE = '#F29A3A', SOFT = '#FFF1F6', LINE = '#F6DCE6';
+  const M = 70, IW = RW - M * 2, st = d.st;
+  const T = (str, x, y, o = {}) => {
+    str = String(str);
+    if (collect) { collect.push(str); return 0; }
+    ctx.font = `${o.w || 400} ${o.size || 28}px ${fam}`; ctx.fillStyle = o.color || INK; ctx.textAlign = o.align || 'left'; ctx.textBaseline = 'alphabetic';
+    if (o.max) { while (str.length > 1 && ctx.measureText(str).width > o.max) str = str.slice(0, -2) + '…'; }
+    ctx.fillText(str, x, y); return ctx.measureText(str).width;
+  };
+  const R = (x, y, w, h, r, fill, shadow) => {
+    if (collect) return;
+    ctx.save(); if (shadow) { ctx.shadowColor = 'rgba(160,60,100,.10)'; ctx.shadowBlur = 24; ctx.shadowOffsetY = 6; }
+    ctx.beginPath(); ctx.roundRect ? ctx.roundRect(x, y, w, h, r) : ctx.rect(x, y, w, h); ctx.fillStyle = fill; ctx.fill(); ctx.restore();
+  };
+  const bar = (x, y, w, h, ratio, color) => { R(x, y, w, h, h / 2, SOFT); if (ratio > 0) R(x, y, Math.max(h, w * Math.min(1, ratio)), h, h / 2, color); };
+  const ratioColor = p => p > 1 ? RED : p >= S.settings.alertPct / 100 ? ORANGE : GREEN;
+  const signed = n => (n >= 0 ? '+' : '−') + money(Math.abs(n)).replace('-', '');
+
+  if (!collect) { ctx.fillStyle = '#FFF7FA'; ctx.fillRect(0, 0, RW, RH); }
+  // 頁首
+  if (!collect) {
+    const g = ctx.createLinearGradient(M, 0, M + IW, 300); g.addColorStop(0, PRI); g.addColorStop(1, DEEP);
+    R(M, 50, IW, 290, 44, g, true);
+    ctx.save(); ctx.globalAlpha = .13; ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(M + IW - 120, 90, 160, 0, 7); ctx.fill(); ctx.restore();
+    if (pigImg) ctx.drawImage(pigImg, M + IW - 290, 78, 250, 226);
+  }
+  T('欸！你很記帳ㄟ！', M + 50, 122, { size: 34, color: '#fff', w: 700 });
+  T(`${ymLabel(d.ym)}結算`, M + 50, 210, { size: 76, color: '#fff', w: 700 });
+  T(`${pRange(d.ym)}・共 ${d.N} 天`, M + 50, 268, { size: 32, color: '#fff' });
+  const now = new Date();
+  T(`產生時間 ${now.getFullYear()}/${now.getMonth() + 1}/${now.getDate()} ${pad(now.getHours())}:${pad(now.getMinutes())}`, M + 50, 312, { size: 23, color: 'rgba(255,255,255,.85)' });
+
+  // 三個大數字（實際）
+  const bw = (IW - 48) / 3;
+  [['實際收入', st.income, GREEN], ['實際支出', st.expense, RED], ['結餘', st.balance, st.balance >= 0 ? INK : RED]].forEach(([l, v, c], i) => {
+    const x = M + i * (bw + 24); R(x, 372, bw, 170, 30, '#fff', true);
+    T(l, x + bw / 2, 428, { size: 28, color: MUTED, align: 'center' });
+    T(money(v), x + bw / 2, 505, { size: 54, color: c, w: 700, align: 'center', max: bw - 30 });
+  });
+
+  // 預計 vs 實際
+  R(M, 570, IW, 220, 30, '#fff', true);
+  if (st.plannedExp > 0) {
+    const p = st.expense / st.plannedExp, diff = st.plannedExp - st.expense;
+    T(`🎯 預計支出 ${money(st.plannedExp)}　實際支出 ${money(st.expense)}`, M + 40, 628, { size: 31, w: 700 });
+    T(`用了 ${Math.round(p * 100)}%`, M + IW - 40, 628, { size: 28, color: ratioColor(p), align: 'right', w: 700 });
+    bar(M + 40, 652, IW - 80, 26, p, ratioColor(p));
+    T(diff >= 0 ? `比預計少花 ${money(diff)} 👍` : `比預計多花 ${money(-diff)}`, M + 40, 728, { size: 31, color: diff >= 0 ? GREEN : RED, w: 700 });
+    T(`預計結餘 ${money(st.plannedBal)} → 實際結餘 ${money(st.balance)}`, M + IW - 40, 728, { size: 26, color: MUTED, align: 'right' });
+  } else {
+    T('🎯 這個月沒有設定預計支出', M + 40, 640, { size: 31, w: 700 });
+    T('到「🎯 預計」填每個分類想花多少，下個月的報告就會有預計 vs 實際比對', M + 40, 700, { size: 25, color: MUTED, max: IW - 80 });
+  }
+  const paidN = d.fx.filter(x => x.paid).length, fxAct = d.fx.reduce((a, x) => a + (x.rec ? x.rec.amount : 0), 0);
+  T(d.fx.length ? `📌 固定支出 已繳 ${paidN}/${d.fx.length} 項・預計 ${money(st.fixedExp)}／實際 ${money(fxAct)}` : '📌 沒有固定支出', M + 40, 770, { size: 24, color: MUTED });
+  if (d.pv.expense > 0) { const c = (st.expense - d.pv.expense) / d.pv.expense * 100; T(`比上個月${c <= 0 ? '少' : '多'}花 ${Math.abs(c).toFixed(0)}%`, M + IW - 40, 770, { size: 24, color: c <= 0 ? GREEN : RED, align: 'right' }); }
+
+  // 各分類表格
+  T('📋 各分類 預計 vs 實際', M + 6, 850, { size: 33, w: 700 });
+  let rows = d.cats;
+  if (rows.length > 8) { const rest = rows.slice(7); rows = rows.slice(0, 7).concat([{ c: { emoji: '🍀', name: `其他 ${rest.length} 類` }, plan: rest.reduce((a, x) => a + x.plan, 0), act: rest.reduce((a, x) => a + x.act, 0) }]); }
+  const RH0 = 52, ty = 872, th = 62 + (rows.length + 1) * RH0 + 14;
+  R(M, ty, IW, th, 30, '#fff', true);
+  const cx = { name: M + 34, bar: M + 372, barW: 230, plan: M + 790, act: M + 930, diff: M + IW - 34 };
+  [['分類', cx.name, 'left'], ['使用率', cx.bar, 'left'], ['預計', cx.plan, 'right'], ['實際', cx.act, 'right'], ['差額', cx.diff, 'right']].forEach(([l, x, a]) => T(l, x, ty + 46, { size: 24, color: MUTED, align: a }));
+  const rowAt = (x, i, bold) => {
+    const y = ty + 62 + i * RH0 + 36;
+    if (!collect) { ctx.strokeStyle = LINE; ctx.lineWidth = 2; ctx.setLineDash([7, 7]); ctx.beginPath(); ctx.moveTo(M + 28, y - 36); ctx.lineTo(M + IW - 28, y - 36); ctx.stroke(); ctx.setLineDash([]); }
+    T(`${x.c.emoji} ${x.c.name}`, cx.name, y, { size: 27, w: bold ? 700 : 400, max: 320 });
+    if (x.plan > 0) { const p = x.act / x.plan; bar(cx.bar, y - 20, cx.barW, 18, p, ratioColor(p)); T(`${Math.round(p * 100)}%`, cx.bar + cx.barW + 12, y - 4, { size: 21, color: ratioColor(p) }); }
+    else T(x.act ? '沒設預計' : '', cx.bar, y - 4, { size: 22, color: MUTED });
+    T(x.plan ? money(x.plan) : '—', cx.plan, y, { size: 26, color: x.plan ? INK : MUTED, align: 'right', w: bold ? 700 : 400 });
+    T(money(x.act), cx.act, y, { size: 26, align: 'right', w: 700 });
+    const df = x.plan - x.act;
+    T(x.plan ? signed(df) : '—', cx.diff, y, { size: 26, color: !x.plan ? MUTED : df >= 0 ? GREEN : RED, align: 'right', w: 700 });
+  };
+  if (!rows.length) T('這個月還沒有支出紀錄', M + IW / 2, ty + 120, { size: 26, color: MUTED, align: 'center' });
+  rows.forEach((x, i) => rowAt(x, i));
+  if (rows.length) rowAt({ c: { emoji: '🧮', name: '合計' }, plan: st.plannedExp, act: st.expense }, rows.length, true);
+
+  // 下方兩格：每日花費、花最多的 5 筆
+  const by = ty + th + 34, bh = RH - 90 - by, hw = (IW - 24) / 2;
+  R(M, by, hw, bh, 30, '#fff', true); R(M + hw + 24, by, hw, bh, 30, '#fff', true);
+  T('📆 每日花費（不含固定）', M + 30, by + 52, { size: 27, w: 700 });
+  const gx = M + 30, gw = hw - 60, gy = by + 76, gh = bh - 140, mx = Math.max(1, ...d.days), bw2 = gw / d.N;
+  if (!collect) {
+    d.days.forEach((v, i) => { const h = v ? Math.max(5, v / mx * gh) : 3; R(gx + i * bw2 + bw2 * .18, gy + gh - h, bw2 * .64, h, Math.min(6, bw2 * .3), v ? PRI : SOFT); });
+    const avg = d.st.varExp / d.de;
+    if (avg > 0) { const ly = gy + gh - Math.min(1, avg / mx) * gh; ctx.strokeStyle = ORANGE; ctx.lineWidth = 2.5; ctx.setLineDash([8, 7]); ctx.beginPath(); ctx.moveTo(gx, ly); ctx.lineTo(gx + gw, ly); ctx.stroke(); ctx.setLineDash([]); }
+  }
+  T(dayShort(d.p0), gx, gy + gh + 34, { size: 21, color: MUTED });
+  T(dayShort(addDays(d.p0, d.N - 1)), gx + gw, gy + gh + 34, { size: 21, color: MUTED, align: 'right' });
+  T(`日均 ${money(d.st.varExp / d.de)}`, gx + gw / 2, gy + gh + 34, { size: 22, color: ORANGE, align: 'center', w: 700 });
+  const rx = M + hw + 24 + 30, rw = hw - 60;
+  T('🏆 花最多的 5 筆', rx, by + 52, { size: 27, w: 700 });
+  if (!d.top.length) T('還沒有支出', rx, by + 110, { size: 24, color: MUTED });
+  d.top.forEach((r, i) => {
+    const c = cat('expense', r.catId), y = by + 108 + i * Math.min(52, (bh - 130) / 5);
+    T(`${dayShort(r.date)}`, rx, y, { size: 21, color: MUTED });
+    T(`${c.emoji} ${r.note || c.name}`, rx + 74, y, { size: 25, max: rw - 74 - 150 });
+    T(money(r.amount), rx + rw, y, { size: 25, align: 'right', w: 700, color: RED });
+  });
+  // 頁尾
+  T('🐷 欸！你很記帳ㄟ！・結餘和花費都以實際記帳為準，預計只是計畫', RW / 2, RH - 42, { size: 22, color: MUTED, align: 'center' });
+}
+// 把 JPEG 包成一頁 A4 的 PDF（不用外掛，離線也能做）
+function jpegToPDF(jpeg, w, h, title) {
+  const PW = 595.28, PH = 841.89, enc = new TextEncoder(), parts = [], offs = [];
+  let len = 0;
+  const add = x => { const b = typeof x === 'string' ? enc.encode(x) : x; parts.push(b); len += b.length; };
+  const hex = str => { let o = 'FEFF'; for (let i = 0; i < str.length; i++) o += str.charCodeAt(i).toString(16).padStart(4, '0').toUpperCase(); return `<${o}>`; };
+  add('%PDF-1.4\n'); add(new Uint8Array([0x25, 0xE2, 0xE3, 0xCF, 0xD3, 0x0A]));
+  offs[1] = len; add('1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n');
+  offs[2] = len; add('2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n');
+  offs[3] = len; add(`3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PW} ${PH}] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>\nendobj\n`);
+  offs[4] = len; add(`4 0 obj\n<< /Type /XObject /Subtype /Image /Width ${w} /Height ${h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpeg.length} >>\nstream\n`); add(jpeg); add('\nendstream\nendobj\n');
+  const content = `q ${PW} 0 0 ${PH} 0 0 cm /Im0 Do Q`;
+  offs[5] = len; add(`5 0 obj\n<< /Length ${content.length} >>\nstream\n${content}\nendstream\nendobj\n`);
+  offs[6] = len; add(`6 0 obj\n<< /Title ${hex(title)} /Producer (Ni Hen Ji Zhang) >>\nendobj\n`);
+  const xref = len;
+  add(`xref\n0 7\n0000000000 65535 f \n${offs.slice(1).map(o => String(o).padStart(10, '0') + ' 00000 n \n').join('')}trailer\n<< /Size 7 /Root 1 0 R /Info 6 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
+  return new Blob(parts, { type: 'application/pdf' });
+}
+async function buildReport(ym) {
+  const d = reportData(ym);
+  const texts = []; drawReport(null, d, null, texts);
+  const fam = fontOf(S.settings.font).family, all = [...new Set(texts.join(''))].join('');
+  try { await Promise.race([Promise.all([document.fonts.load(`400 28px "${fam}"`, all), document.fonts.load(`700 28px "${fam}"`, all)]), new Promise(r => setTimeout(r, 4000))]); } catch (e) { /* 字型沒載到就用系統字 */ }
+  const pigImg = await svgImage(pig(d.mood, 250));
+  const cv = document.createElement('canvas'); cv.width = Math.round(RW * RK); cv.height = Math.round(RH * RK);
+  const ctx = cv.getContext('2d'); ctx.scale(RK, RK);
+  drawReport(ctx, d, pigImg);
+  const blob = (type, q) => new Promise(r => cv.toBlob(r, type, q));
+  const [png, jpg] = await Promise.all([blob('image/png'), blob('image/jpeg', .9)]);
+  const pdf = jpegToPDF(new Uint8Array(await jpg.arrayBuffer()), cv.width, cv.height, `欸！你很記帳ㄟ！ ${ymLabel(ym)}結算`);
+  return { ym, png, pdf, preview: cv.toDataURL('image/jpeg', .72) };
+}
+async function openReportExport(ym) {
+  RP = null; RPYM = ym;
+  const ov = openModal(`<h3 class="sticker">${wob(mLabel(ym) + '結算報告')}</h3>
+    <p style="margin-bottom:10px">${pRange(ym)}・一頁 A4</p>
+    <div class="rp-prev" id="rp-prev"><div class="rp-wait">${pig('ok', 70)}正在畫報告…</div></div>
+    <div class="rp-btns"><button class="btn block" data-act="rpexp" data-kind="pdf">📄 存成 PDF（一頁）</button>
+    <button class="btn ghost block" data-act="rpexp" data-kind="png">🖼️ 存成圖片</button>
+    <button class="btn ghost block" data-act="rpexp" data-kind="csv">📊 匯出 Excel（明細＋分類）</button>
+    <button class="del-link" data-act="close" style="margin-top:4px">關閉</button></div>`);
+  try {
+    const r = await buildReport(ym);
+    if (!ov.isConnected || RPYM !== ym) return;
+    RP = r; $('#rp-prev', ov).innerHTML = `<img src="${r.preview}" alt="${mLabel(ym)}結算報告預覽">`;
+  } catch (e) { console.warn(e); if (ov.isConnected) $('#rp-prev', ov).innerHTML = `<div class="rp-wait">😵 報告畫不出來，可以改用 Excel 匯出</div>`; }
+}
+function exportMonthCSV(ym) {
+  const st = monthStats(ym), q = v => `"${String(v).replace(/"/g, '""')}"`;
+  const fxName = id => (S.fixed.find(f => f.id === id) || {}).name || '';
+  const rows = [[`${ymLabel(ym)}結算（${pRange(ym)}）`], ['實際收入', st.income], ['實際支出', st.expense], ['結餘', st.balance], ['預計支出', st.plannedExp], ['預計結餘', st.plannedBal], [],
+    ['分類', '預計', '實際', '差額（預計−實際）']].concat(
+    S.cats.expense.map(c => ({ c, plan: catPlan(st, c.id), act: catActual(st, c.id) })).filter(x => x.plan || x.act).map(x => [x.c.name, x.plan, x.act, x.plan - x.act]),
+    [['合計', st.plannedExp, st.expense, st.plannedExp - st.expense], [], ['日期', '類型', '分類', '金額', '備註', '固定項目']],
+    st.recs.slice().sort((a, b) => a.date.localeCompare(b.date) || a.createdAt - b.createdAt).map(r => [r.date, r.type === 'expense' ? '支出' : '收入', cat(r.type, r.catId).name, r.amount, r.note, r.fixedId ? fxName(r.fixedId) : '']));
+  shareOrDownload(`你很記帳ㄟ-${ymLabel(ym)}結算.csv`, '﻿' + rows.map(r => r.map(q).join(',')).join('\r\n'), 'text/csv');
+}
+function reportExport(kind) {
+  const ym = RPYM || ui.month;
+  if (kind === 'csv') { exportMonthCSV(ym); return; }
+  if (!RP || RP.ym !== ym) { toast('🐷 報告還在畫，等一下下～'); return; }
+  if (kind === 'pdf') shareOrDownload(`你很記帳ㄟ-${ymLabel(ym)}結算.pdf`, RP.pdf, 'application/pdf');
+  else shareOrDownload(`你很記帳ㄟ-${ymLabel(ym)}結算.png`, RP.png, 'image/png');
 }
 
 /* ---------------- 說明 / 安裝 ---------------- */
@@ -1240,6 +1441,8 @@ const A = {
   hideinstall: () => { S.meta.hideInstall = true; save(); closeLayer(); render(); },
   welcome: openWelcome,
   startplan: () => { closeLayer(); while ($('#layer').children.length) $('#layer').lastElementChild.remove(); document.body.style.overflow = ''; go('plan'); },
+  rpopen: el => { if (el.closest('#layer')) closeLayer(); openReportExport(el.dataset.ym || ui.month); },
+  rpexp: el => reportExport(el.dataset.kind),
   seereport: el => { closeLayer(); ui.month = el.dataset.ym; ui.statsType = 'expense'; go('stats'); },
   // 分類
   cmtype: el => { CM.type = el.dataset.type; refreshSheet('catmgr'); },
