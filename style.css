@@ -138,7 +138,7 @@ b { font-weight: normal; }
 .hero .bubble::after { content: ''; position: absolute; top: -7px; right: 38px; border: 7px solid transparent; border-bottom-color: #fff; border-top: 0; }
 .hero .savings { margin-top: 10px; font-size: 12.5px; opacity: .95; position: relative; z-index: 1; }
 .mascot { display: block; overflow: visible; -webkit-tap-highlight-color: transparent; }
-/* 像素角色：全部用 steps() 一格一格換，看起來像點陣小遊戲；位移單位 1px = 1 格 */
+/* 像素小人物：全部用 steps() 一格一格換，看起來像點陣小遊戲；位移單位 1px = 1 格 */
 .mascot.px { --dc: 2.2s; }
 .px-up { animation: pxBob 1.1s steps(1) infinite; }
 .px-eyes { animation: pxEyes 4.2s steps(1) infinite; }
@@ -166,6 +166,11 @@ b { font-weight: normal; }
 .m-happy .px-up, .m-wow .px-up { animation: pxDUp var(--dc) steps(1) infinite; }
 .m-happy .px-arm.l.u, .m-wow .px-arm.l.u { animation: pxDLu var(--dc) steps(1) infinite; }
 .m-happy .px-arm.r.u, .m-wow .px-arm.r.u { animation: pxDRu var(--dc) steps(1) infinite; }
+.m-happy .px-arm.l.d, .m-wow .px-arm.l.d { animation: pxDLd var(--dc) steps(1) infinite; }
+.m-happy .px-arm.r.d, .m-wow .px-arm.r.d { animation: pxDRd var(--dc) steps(1) infinite; }
+.m-happy .px-leg.l, .m-wow .px-leg.l { animation: pxDLegL var(--dc) steps(1) infinite; }
+.m-happy .px-leg.r, .m-wow .px-leg.r { animation: pxDLegR var(--dc) steps(1) infinite; }
+.m-happy .px-shadow, .m-wow .px-shadow { animation: pxDShadow var(--dc) steps(1) infinite; }
 .px-heart { animation: pxFloat 1.6s steps(4) infinite; }
 /* 金鈴鐺叮叮噹 */
 .m-happy .px-bell, .m-wow .px-bell, .mascot.dance .px-bell { animation: pxJingle .44s steps(1) infinite; }
@@ -177,6 +182,11 @@ b { font-weight: normal; }
 .mascot.dance .px-up { animation: pxDUp var(--dc) steps(1) infinite; }
 .mascot.dance .px-arm.l.u { animation: pxDLu var(--dc) steps(1) infinite; }
 .mascot.dance .px-arm.r.u { animation: pxDRu var(--dc) steps(1) infinite; }
+.mascot.dance .px-arm.l.d { animation: pxDLd var(--dc) steps(1) infinite; }
+.mascot.dance .px-arm.r.d { animation: pxDRd var(--dc) steps(1) infinite; }
+.mascot.dance .px-leg.l { animation: pxDLegL var(--dc) steps(1) infinite; }
+.mascot.dance .px-leg.r { animation: pxDLegR var(--dc) steps(1) infinite; }
+.mascot.dance .px-shadow { animation: pxDShadow var(--dc) steps(1) infinite; }
 .mascot.dance .px-eyes, .mascot.dance .px-blink, .mascot.dance .px-mouth, .mascot.dance .px-tear, .mascot.dance .px-sweat, .mascot.dance .px-arm.r.u2 { animation: none; opacity: 0; }
 .mascot.dance .px-dface { opacity: 1; }
 .mascot.dance .px-note { animation: pxNote calc(var(--dc) / 2) steps(1) infinite; }
@@ -185,6 +195,11 @@ b { font-weight: normal; }
 @keyframes pxDUp { 0%, 100% { transform: translate(-1px, 0); } 12.5% { transform: translate(0, 1px); } 25% { transform: translate(1px, 0); } 37.5% { transform: translate(0, 1px); } 50% { transform: translate(0, 0); } 62.5% { transform: translate(0, 1px); } 75% { transform: translate(-1px, 0); } 87.5% { transform: translate(1px, 0); } }
 @keyframes pxDLu { 0%, 100% { opacity: 1; } 12.5% { opacity: 0; } 50% { opacity: 1; } 62.5% { opacity: 0; } 75% { opacity: 1; } }
 @keyframes pxDRu { 0%, 100% { opacity: 0; } 25% { opacity: 1; } 37.5% { opacity: 0; } 50% { opacity: 1; } 62.5% { opacity: 0; } 75% { opacity: 1; } }
+@keyframes pxDLd { 0%, 100% { opacity: 0; } 12.5% { opacity: 1; } 50% { opacity: 0; } 62.5% { opacity: 1; } 75% { opacity: 0; } }
+@keyframes pxDRd { 0%, 100% { opacity: 1; } 25% { opacity: 0; } 37.5% { opacity: 1; } 50% { opacity: 0; } 62.5% { opacity: 1; } 75% { opacity: 0; } }
+@keyframes pxDLegL { 0%, 100% { transform: translate(0, 0); } 25% { transform: translate(0, -1px); } 37.5% { transform: translate(0, 0); } }
+@keyframes pxDLegR { 0%, 100% { transform: translate(0, -1px); } 12.5% { transform: translate(0, 0); } }
+@keyframes pxDShadow { 0%, 100% { opacity: 1; } 50% { opacity: .45; } 62.5% { opacity: 1; } }
 @keyframes pxFloat { from { transform: translate(0, 1px); opacity: 1; } to { transform: translate(0, -3px); opacity: 0; } }
 @keyframes pxTwinkle { 0%, 100% { opacity: 1; } 50% { opacity: .25; } }
 @keyframes pxNote { 0%, 100% { transform: translate(0, 0); opacity: 1; } 25% { transform: translate(0, -1px); opacity: 1; } 50% { transform: translate(0, -2px); opacity: 1; } 75% { transform: translate(0, -3px); opacity: .5; } }
