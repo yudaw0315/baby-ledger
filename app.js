@@ -4,7 +4,7 @@
    資料只存在這支手機（localStorage），可匯出備份
    ========================================================= */
 const KEY = 'babyLedger.v1';
-const VERSION = '1.5.0';
+const VERSION = '1.6.0';
 
 /* ---------------- 小工具 ---------------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -123,6 +123,7 @@ function defaultState() {
       billRemind: true, leadDays: 1,
       budgetRemind: true, alertPct: 80,
       monthReport: true,
+      dance: 'mix', // 點小人物跳哪支舞（mix＝輪流）
     },
     meta: { created: todayStr(), lastCheck: '', lastReport: ymAdd(curYm(), -1), onboarded: false, lastCat: { expense: 'food', income: 'salary' }, hideInstall: false, lastNudge: '', catsV: 2 },
   };
@@ -227,15 +228,30 @@ const PXP = {
   head: [6,2,'c...............................c/ccc...........................ccc/.clc.................c.......clc./.cllcc..............cc.....ccllc./.cllllcc....ccccccccec...ccllllc./.clkllllccccegeeeeeeeecccllllklc./.clkkklcggLLgggggggeeeeeeclkkklc./.cllkkkgLLgggggggggggeeeeekkkllc./.cllkkkkggeeeeeeegggggeeekkkkllc./..clrrrgeeeeeeeeeeeggggeeerrrlc../..ccrrgeeeeeeeeeeeeegggeeeerrcc../..ceggeeeeeeeeeeeeeeeggeeeeeeec../..ceeeeeeeeeeeeeefeeeeeeeeeeeec../..ceeeeeeefeeefeefeeefeeeeeeeec../..ceeeeeeefeeefeefeeefeeeeeeeec../..ceeeeeeefeeefefhfeefeeeeeeeec../..ceeeeeeeffefhffdfefhfeeeeeeec../..cffffeefhhffdhhdhffdhfeeffffc../..cffffeefddfhdddddfhddfeeffffc../..cffffefhddhddddddhdddhfeffffc../...cffffhdddddddddddddddhffffc.../..cfffffdddddddddddddddddfffffc../.cfffffhdddddddddddddddddhfffffc./.ccccffdddddddddddddddddddffccfc./cc...ohdddddddddddddddddddho..ccc/......odKKdddddddddddddKKho....../.......oddddddddddddddddho......./.......oddddddddddddddddho......./........ooddddddddddddhoo......../..........ooddddddddhoo........../............ooooooooo............'],
   body: [12,32,'....ccccccccccccc..../...c22cc22222cc22c.../..c211cnnc1cnnc112c../.c2111cnnnqnnnc1112c./.c1111cnnc1cnnc1113c./.c1111cc11111cc1113c./.c1111111n1n1111113c./.c1111111q1q1111113c./c2111111n111n1111112c/c1111111q111q1111113c/c3333333333333333333c/ccccccccccccccccccccc'],
   bell: [18,37,'.CCC.CCC./CByyCByyC/CyyuCyyuC/.CuC.CuC.'],
+  legLs: [10,42,'......cccc/.....cPPpc/....cPPpc./...cPPPpc./.ccSSpcc../csSSsc..../ccsscc..../..cc......'],
+  legRs: [25,42,'cccc....../cpPPc...../.cpPPc..../.cpPPPc.../..ccpSScc./....csSSsc/....ccsscc/......cc..'],
   armLd: [8,33,'.....c./...ccc./..c13c./..c113c/..c13c./..c13c./.c113c./.c22c../.oddc../odddo../odddo../.ooo...'],
   armRd: [30,33,'.c...../.ccc.../.c31c../c311c../.c31c../.c31c../.c311c./..c22c./..cddo./..odddo/..odddo/...ooo.'],
   armLu: [4,23,'.oo......../oddo......./oddo......./odddc....../.od2c....../.c213c...../.c1113c..../..c1113c.../...c1113c../....c1113c./....c11113c/.....c113c./......c3c../.......c...'],
   armRu: [30,23,'........oo./.......oddo/.......oddo/......cdddo/......c2do./.....c312c./....c3111c./...c3111c../..c3111c.../.c3111c..../c31111c..../.c311c...../..c3c....../...c.......'],
-  armRu2: [30,21,'.....ooo./....odddo/....odddo/.....oddo/....c2do./....c32c./...c311c./...c31c../..c311c../..c311c../.c311c.../.c311c.../c311c..../.c31c..../..cc...../...c.....']
+  armRu2: [30,21,'.....ooo./....odddo/....odddo/.....oddo/....c2do./....c32c./...c311c./...c31c../..c311c../..c311c../.c311c.../.c311c.../c311c..../.c31c..../..cc...../...c.....'],
+  armLw: [6,21,'.ooo...../odddo..../odddo..../oddo...../.od2c..../.c23c..../.c113c.../..c13c.../..c113c../..c113c../...c113c./...c113c./....c113c/....c13c./.....cc../.....c...'],
+  armLout: [3,33,'.ooccccccccc/oddd2111113c/oddd2111113c/oooocccccccc'],
+  armLfling: [1,34,'............c/..........ccc/........cc3c./.......c113c./.....cc13cc../...cc113c..../..od213c...../.odddcc....../odddo......../.ooo.........'],
+  armLhip: [8,34,'..cccc./..c13c./.c113c./c113c../c13c.../c13c.../.c13c../..c2doo/...cddo/....odo/.....o.'],
+  armLcheek: [7,27,'....o../...odoo/...oddo/...oddo/...c2c./..c13c./..c13c./..c113c/.c1113c/.c1113c/c1113c./ccc3c../...c...'],
+  armLpalm: [6,28,'oooo..../oddo..../oddo..../.odo..../.c2c..../.c3c..../.c13cccc/c111113c/c111113c/c11113c./ccc3cc../...c....'],
+  armLheart: [10,34,'.ccc......../.c13c......./c1113cc...../c111113ccooo/cc3cccc12ddo/..c....ccooo'],
+  armRout: [30,33,'cccccccccoo./c3111112dddo/c3111112dddo/ccccccccoooo'],
+  armRfling: [31,34,'c............/ccc........../.c3cc......../.c311c......./..cc31cc...../....c311cc.../.....c312do../......ccdddo./........odddo/.........ooo.'],
+  armRhip: [30,34,'.cccc../.c31c../.c311c./..c311c/...c31c/...c31c/..c31c./ood2c../oddc.../odo..../.o.....'],
+  armRcheek: [31,27,'..o..../oodo.../oddo.../oddo.../.c2c.../.c31c../.c31c../c311c../c3111c./c3111c./.c3111c/..c3ccc/...c...'],
+  armRpalm: [31,28,'....oooo/....oddo/....oddo/....odo./....c2c./....c3c./cccc31c./c311111c/c311111c/.c31111c/..cc3ccc/....c...'],
+  armRheart: [23,34,'........ccc./.......c31c./.....cc3111c/ooocc311111c/odd21cccc3cc/ooocc....c..']
 };
-const PXE = {ok:[[15,22,'mmm/mWm/mmm/mIm'],[27,22,'mmm/mWm/mmm/mIm']],blink:[[15,24,'mmm'],[27,24,'mmm']],happy:[[15,23,'.m./m.m'],[27,23,'.m./m.m']],hello:[[15,22,'mmm/mWm/mmm/mIm'],[27,23,'.m./m.m']],wow:[[14,22,'.mm./mWmm/mmWm/.mm.'],[27,22,'.mm./mWmm/mmWm/.mm.']],worried:[[14,20,'...m/.mm./..../.mmm/.mWm/.mmm/.mIm'],[27,20,'m.../.mm./..../mmm./mWm./mmm./mIm.']],cry:[[15,23,'mm./..m/mm.'],[27,23,'.mm/m../.mm']]};
-const PXM = {ok:[[20,28,'M...M/.MMM.']],happy:[[20,28,'MMMMM/MRRRM/.MMM.']],hello:[[20,28,'MMMMM/MRRRM/.MMM.']],wow:[[21,28,'.M./MRM/.M.']],worried:[[20,28,'.MMM./M...M']],cry:[[20,28,'.MMM./MRRRM/MMMMM']],dance:[[20,28,'MMMMM/MRRRM/.MMM.']]};
-const PXX = {tear:[[14,26,'T/T/T'],[30,26,'T/T/T']],sweat:[[34,15,'..c../.cTc./cTTWc/cTTTc/.ccc.']],stars:[[1,11,'..O../..O../OOWOO/..O../..O..'],[38,5,'..O../..O../OOWOO/..O../..O..'],[39,22,'.O./OWO/.O.']],heart:[[36,8,'.QQ.QQ./QQQQQQQ/QQQQQQQ/.QQQQQ./..QQQ../...Q...']],note:[[37,12,'...UUU/...UUU/...U../...U../.UUU../UUUU../.UU...'],[1,14,'...UUU/...UUU/...U../...U../.UUU../UUUU../.UU...']]};
+const PXE = {ok:[[15,22,'mmm/mWm/mmm/mIm'],[27,22,'mmm/mWm/mmm/mIm']],blink:[[15,24,'mmm'],[27,24,'mmm']],happy:[[15,23,'.m./m.m'],[27,23,'.m./m.m']],hello:[[15,22,'mmm/mWm/mmm/mIm'],[27,23,'.m./m.m']],wow:[[14,22,'.mm./mWmm/mmWm/.mm.'],[27,22,'.mm./mWmm/mmWm/.mm.']],worried:[[14,20,'...m/.mm./..../.mmm/.mWm/.mmm/.mIm'],[27,20,'m.../.mm./..../mmm./mWm./mmm./mIm.']],cry:[[15,23,'mm./..m/mm.'],[27,23,'.mm/m../.mm']],cool:[[15,23,'ccc/mIm'],[27,23,'ccc/mIm']]};
+const PXM = {ok:[[20,28,'M...M/.MMM.']],happy:[[20,28,'MMMMM/MRRRM/.MMM.']],hello:[[20,28,'MMMMM/MRRRM/.MMM.']],wow:[[21,28,'.M./MRM/.M.']],worried:[[20,28,'.MMM./M...M']],cry:[[20,28,'.MMM./MRRRM/MMMMM']],dance:[[20,28,'MMMMM/MRRRM/.MMM.']],flat:[[21,29,'MMM']]};
+const PXX = {tear:[[14,26,'T/T/T'],[30,26,'T/T/T']],sweat:[[34,15,'..c../.cTc./cTTWc/cTTTc/.ccc.']],stars:[[1,11,'..O../..O../OOWOO/..O../..O..'],[38,5,'..O../..O../OOWOO/..O../..O..'],[39,22,'.O./OWO/.O.']],heart:[[36,8,'.QQ.QQ./QQQQQQQ/QQQQQQQ/.QQQQQ./..QQQ../...Q...']],note:[[37,12,'...UUU/...UUU/...U../...U../.UUU../UUUU../.UU...'],[1,14,'...UUU/...UUU/...U../...U../.UUU../UUUU../.UU...']],speedR:[[39,24,'TTTTT./....../..TTTT/....../TTT.../....../.TTTT.']],speedL:[[0,24,'.TTTTT/....../TTTT../....../...TTT/....../.TTTT.']],sparkle:[[36,10,'.O./OWO/.O.'],[5,16,'.O./OWO/.O.']]};
 const pxCache = {};
 function pxG(list, cls, attrs = '') {
   const key = JSON.stringify(list);
@@ -261,6 +277,79 @@ function pig(mood = 'happy', size = 80) {
   // 靜態時（報告圖片、減少動態）就是第一格的樣子；CSS 動畫一格一格換手、換腳、眨眼、跳舞、搖鈴鐺
   return `<svg class="mascot px m-${m}" width="${size}" height="${Math.round(size * 52 / 45)}" viewBox="0 0 45 52" shape-rendering="crispEdges" aria-hidden="true">${pxG([PXP.shadow], 'px-shadow')}<g class="px-all">${pxG([PXP.legL], 'px-leg l')}${pxG([PXP.legR], 'px-leg r')}<g class="px-up">${pxG([PXP.body])}${pxG([PXP.bell], 'px-bell')}${pxG([PXP.head])}${pxG(PXE[m], 'px-eyes')}${pxG(PXE.blink, 'px-blink', H)}${pxG(PXM[m], 'px-mouth')}${pxG([...PXE.happy, ...PXM.dance], 'px-dface', H)}${pxG([PXP.armLd], 'px-arm l d', up[0] ? H : '')}${pxG([PXP.armLu], 'px-arm l u', up[0] ? '' : H)}${pxG([PXP.armRd], 'px-arm r d', up[1] ? H : '')}${pxG([PXP.armRu], 'px-arm r u', up[1] ? '' : H)}${m === 'hello' ? pxG([PXP.armRu2], 'px-arm r u2', H) : ''}${m === 'cry' || m === 'worried' ? fx : ''}</g>${m === 'wow' || m === 'happy' ? fx : ''}${pxG(PXX.note, 'px-note', H)}</g></svg>`;
 }
+/* ---------------- 舞步：每支舞是一串畫格。之後有新的迷因舞，在 DANCES 加一段就好（App 會自動更新） ---------------- */
+// 畫格欄位：a 左右手（d 放下、u 舉高、w 揮手、out 平舉、fling 往下甩、hip 插腰、cheek 捧臉、palm 肩膀旁手掌、heart 比心）
+//          l 左右腳（s 站、side 伸出去；後面的數字＝抬高幾格）、x 整隻橫移、y 跳（負數往上）、b 身體位移、h 頭再偏
+//          f 眼睛,嘴巴、fx 特效、g 殘影位置（閃現用）、t 這格停幾拍；mirror: true 會自動補上換邊的另一半
+const DANCES = [
+  { id: 'flash', name: '閃身步', icon: '⚡', ms: 130, loops: 2, mirror: true, msg: '⚡ 閃身步！下班開溜～', frames: [
+    { a: ['hip', 'hip'], f: 'cool,flat', t: 2 },                                                       // 站好，一臉正經
+    { a: ['hip', 'hip'], l: ['side', 's'], b: [1, 0], h: [1, 0], f: 'cool,flat' },                       // 一腳往旁邊伸、身體往後靠
+    { a: ['fling', 'out'], l: ['s', 'side'], x: -4, g: 0, b: [-1, 0], h: [-1, 1], f: 'cool,flat', fx: 'speedR' }, // 咻！整個人閃過去
+    { a: ['hip', 'hip'], x: -4, f: 'cool,flat', t: 2 },                                                // 站直，若無其事
+    { a: ['hip', 'hip'], x: -4, l: ['s', 'side'], b: [-1, 0], h: [-1, 0], f: 'cool,flat' },
+    { a: ['out', 'fling'], l: ['side', 's'], g: -4, b: [1, 0], h: [1, 1], f: 'cool,flat', fx: 'speedL' },  // 再閃回來
+    { a: ['hip', 'hip'], f: 'cool,flat', t: 2 },
+  ] },
+  { id: 'kick', name: '浪子踢球', icon: '⚽', ms: 150, loops: 2, mirror: true, msg: '⚽ 浪子踢球！射門～', frames: [
+    { a: ['hip', 'hip'], f: 'cool,flat', t: 2 },
+    { a: ['out', 'd'], l: ['side3', 's'], b: [2, 0], h: [1, 0], f: 'wow,wow' },                         // 腳往旁邊踢、上半身往另一邊閃
+    { a: ['out', 'd'], l: ['side2', 's'], b: [2, 1], h: [2, 0], f: 'cool,flat', t: 2 },
+    { a: ['hip', 'hip'], f: 'cool,flat' },
+  ] },
+  { id: 'bear', name: '狗熊哆嗦毛', icon: '🐻', ms: 70, loops: 1, msg: '🐻 狗熊哆嗦毛～抖抖抖', frames: [
+    ...Array.from({ length: 24 }, (_, i) => ({ a: ['d', 'd'], b: [i % 2 ? 1 : -1, 2], h: [i % 2, 0], f: i < 12 ? 'cool,flat' : 'wow,wow' })), // 蹲低全身抖
+    { a: ['u', 'u'], y: -2, f: 'happy,dance', fx: 'sparkle', t: 6 },
+  ] },
+  { id: 'love', name: 'Love Options', icon: '💕', ms: 230, loops: 2, msg: '💕 Love Options～', frames: [
+    { a: ['cheek', 'cheek'], b: [0, 1], h: [-1, 0], f: 'happy,happy' },                                // 捧臉頰、小蹲、歪頭
+    { a: ['cheek', 'cheek'], y: -1, h: [1, 0], f: 'hello,happy' },                                      // 小跳、往另一邊歪、眨眼
+    { a: ['palm', 'palm'], x: 1, l: ['s', 's1'], f: 'ok,dance', fx: 'sparkle' },                         // 手掌在肩膀旁打開、往旁邊踏
+    { a: ['cheek', 'cheek'], x: 1, b: [0, 1], f: 'happy,happy' },
+    { a: ['palm', 'palm'], x: -1, l: ['s1', 's'], f: 'ok,dance', fx: 'sparkle' },
+    { a: ['cheek', 'cheek'], x: -1, b: [0, 1], h: [-1, 0], f: 'happy,happy' },
+    { a: ['heart', 'heart'], y: -1, f: 'happy,dance', fx: 'heart', t: 2 },                              // 胸前比愛心
+  ] },
+  { id: 'cheer', name: '歡呼舞', icon: '🎉', ms: 165, loops: 2, msg: '🎉 歡呼舞！存到錢了～', frames: [
+    { a: ['u', 'd'], b: [-1, 0], l: ['s', 's1'] }, { a: ['d', 'd'], b: [0, 1] }, { a: ['d', 'u'], b: [1, 0], l: ['s1', 's'] }, { a: ['d', 'd'], b: [0, 1] },
+    { a: ['u', 'u'], y: -2, fx: 'note' }, { a: ['d', 'd'], b: [0, 1] }, { a: ['u', 'd'], b: [-1, 0] }, { a: ['d', 'u'], b: [1, 0] },
+  ] },
+];
+const FX_FLIP = { speedR: 'speedL', speedL: 'speedR' };
+function mirrorFrame(f) {
+  return { ...f, a: [...f.a].reverse(), l: f.l && [...f.l].reverse(), x: -(f.x || 0), g: f.g == null ? f.g : -f.g,
+    b: f.b && [-f.b[0], f.b[1]], h: f.h && [-f.h[0], f.h[1]], fx: f.fx && f.fx.split(' ').map(k => FX_FLIP[k] || k).join(' ') };
+}
+function danceFrames(d) { return d.mirror ? [...d.frames, ...d.frames.map(mirrorFrame)] : d.frames; }
+function poseSVG(fr) {
+  const [eye, mouth] = (fr.f || 'happy,dance').split(','), x = fr.x || 0, y = fr.y || 0, [bx, by] = fr.b || [0, 0], [hx, hy] = fr.h || [0, 0], L = fr.l || ['s', 's'];
+  const arm = (s, k) => PXP[k === 'w' ? (s === 'L' ? 'armLw' : 'armRu2') : 'arm' + s + k] || PXP['arm' + s + 'd'];
+  const leg = (s, k) => { const m = /^(s|side)(\d*)$/.exec(k) || ['', 's', '']; return `<g transform="translate(0 ${-(+m[2] || 0)})">${pxG([PXP['leg' + s + (m[1] === 'side' ? 's' : '')]])}</g>`; };
+  const fig = `${leg('L', L[0])}${leg('R', L[1])}<g transform="translate(${bx} ${by})">${pxG([PXP.body])}${pxG([PXP.bell])}<g transform="translate(${hx} ${hy})">${pxG([PXP.head])}${pxG(PXE[eye] || PXE.happy)}${pxG(PXM[mouth] || PXM.dance)}</g>${pxG([arm('L', fr.a[0])])}${pxG([arm('R', fr.a[1])])}</g>`;
+  return `<g transform="translate(${x} 0)"${y ? ' opacity=".45"' : ''}>${pxG([PXP.shadow])}</g>${fr.g == null ? '' : `<g transform="translate(${fr.g} ${y})" opacity=".3">${fig}</g>`}<g transform="translate(${x} ${y})">${fig}${(fr.fx || '').split(' ').filter(Boolean).map(k => pxG(PXX[k] || [])).join('')}</g>`;
+}
+const reduceMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+function stopDance(svg) { if (!svg || !svg.__orig) return; clearTimeout(svg.__dt); svg.innerHTML = svg.__orig; svg.__orig = null; svg.classList.remove('jsdance'); }
+function playDance(svg, id) {
+  const d = DANCES.find(x => x.id === id) || DANCES[0];
+  if (!svg) return d;
+  if (svg.__orig) clearTimeout(svg.__dt); else svg.__orig = svg.innerHTML;
+  svg.classList.add('jsdance');
+  const fr = danceFrames(d), still = reduceMotion(), n = still ? 1 : fr.length * d.loops; let i = 0;
+  const step = () => {
+    if (i >= n) { stopDance(svg); return; }
+    const f = fr[i % fr.length]; svg.innerHTML = poseSVG(f); i++;
+    svg.__dt = setTimeout(step, still ? 1500 : d.ms * (f.t || 1));
+  };
+  step();
+  return d;
+}
+let danceN = 0;
+function pickDance() {
+  const pick = S.settings.dance || 'mix';
+  return pick !== 'mix' && DANCES.some(d => d.id === pick) ? pick : DANCES[danceN++ % DANCES.length].id;
+}
+
 const MSGS = {
   hello: ['嗨～一起來記帳吧！🐱', '按下面的 ＋ 記第一筆吧～'],
   happy: ['今天也是存錢小天才 ✨', '錢錢乖乖待在撲滿裡～', '照這樣下去月底可以吃大餐！', '好棒棒，花得很聰明 💕'],
@@ -276,16 +365,12 @@ function moodOf(st) {
   return p < .6 ? 'happy' : p < .85 ? 'ok' : p <= 1 ? 'worried' : 'cry';
 }
 function pickMsg(mood) { const a = MSGS[mood] || MSGS.happy; return a[new Date().getDate() % a.length]; }
-const TAP_MSGS = ['看我跳舞～💃', '嘿嘿，被你摸到了 🐱', '叮叮噹～一起跳舞！🔔', '我會幫你顧好錢錢的！', '今天也要乖乖記帳喔', '欸！你很記帳ㄟ！'];
-let tapN = 0;
 function pigTap(el) {
   const m = $('.mascot', el); if (!m) return;
-  clearTimeout(m.__dt); m.classList.remove('dance'); void m.getBoundingClientRect(); m.classList.add('dance');
-  m.__dt = setTimeout(() => m.classList.remove('dance'), 2700); // 跳兩輪舞
-  const pool = [...(MSGS[el.dataset.mood] || []), ...TAP_MSGS];
-  const b = $('.hero .bubble'); if (b) b.textContent = pool[tapN++ % pool.length];
+  const d = playDance(m, pickDance());
+  const b = $('.hero .bubble'); if (b) b.textContent = d.msg;
   for (let i = 0; i < 3; i++) {
-    const h = document.createElement('span'); h.className = 'pig-heart'; h.textContent = ['🎵', '💗', '🎶'][i];
+    const h = document.createElement('span'); h.className = 'pig-heart'; h.textContent = ['🎵', d.icon, '🎶'][i];
     h.style.left = (30 + i * 16) + 'px'; h.style.top = '10px'; h.style.setProperty('--dx', (i - 1) * 18 + 'px');
     h.style.animationDelay = i * 90 + 'ms';
     el.appendChild(h); setTimeout(() => h.remove(), 1300);
@@ -1020,6 +1105,13 @@ function settingsHTML() {
   <div class="small muted" style="margin:-4px 6px 4px;line-height:1.6">💡 網頁 App 關著的時候沒辦法自己跳通知，所以「準時提醒」是加到 iPhone 內建行事曆，時間到行事曆就會跳通知；打開 App 時的預算、繳費提醒則由 App 直接通知。</div>
   <button class="btn ghost block" data-act="testnotify" style="margin-top:8px">🔔 試發一則通知</button>
 
+  <div class="sec-t">💃 小人物的舞步</div>
+  <div class="card dance-card">
+    <div class="dance-stage" data-act="dancepreview" role="button" aria-label="看小人物跳舞">${pig('happy', 80)}</div>
+    <div class="small muted" style="margin:4px 0 10px;line-height:1.6">點首頁的小人物就會跳舞。選一支固定跳，或讓它輪流跳；點一下就先跳給你看。</div>
+    <div class="dance-opts">${[{ id: 'mix', name: '輪流跳', icon: '🔀' }, ...DANCES].map(d => `<button class="dance-opt ${(s.dance || 'mix') === d.id ? 'on' : ''}" data-act="dancepick" data-id="${d.id}">${d.icon} ${d.name}</button>`).join('')}</div>
+    <div class="small muted" style="margin-top:10px">✨ 有新的迷因舞，會跟著 App 自動更新加進來</div>
+  </div>
   <div class="sec-t">🎨 字體</div>
   <div class="opt-grid">${FONTS.map(f => `<button class="opt ${s.font === f.id ? 'on' : ''}" data-act="font" data-id="${f.id}"><span class="fp" style="font-family:'${f.family}','Huninn'">你很記帳ㄟ $520</span><span class="fn">${f.name}・${f.desc}</span></button>`).join('')}</div>
   <div class="sec-t">🌈 主題色</div>
@@ -1405,6 +1497,8 @@ function setMonth(ym) { ui.month = ym; render(true); }
 /* ---------------- 事件 ---------------- */
 const A = {
   pigtap: el => pigTap(el),
+  dancepick: el => { S.settings.dance = el.dataset.id; save(); document.querySelectorAll('.dance-opt').forEach(b => b.classList.toggle('on', b === el)); playDance($('.dance-stage .mascot'), el.dataset.id === 'mix' ? DANCES[danceN++ % DANCES.length].id : el.dataset.id); },
+  dancepreview: el => playDance($('.mascot', el), pickDance()),
   tab: el => { if (el.closest('#layer')) closeLayer(); go(el.dataset.tab); },
   add: el => openEntry({ date: el.dataset.date }),
   rec: el => openEntry({ id: el.dataset.id }),

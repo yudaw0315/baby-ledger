@@ -535,3 +535,10 @@ b { font-weight: normal; }
 .formula.tight .fbox { min-width: 0; flex: 1 1 0; padding: 7px 4px; white-space: nowrap; }
 .formula.tight .fbox b { font-size: 14.5px; }
 .formula.tight .op { font-size: 15px; }
+/* 舞步：跳舞時小人物會橫移、甩手，超出一點點框框也照樣畫出來 */
+.mascot.px { overflow: visible; }
+.dance-card { text-align: center; padding: 12px 14px 14px; }
+.dance-stage { display: flex; justify-content: center; padding: 4px 0 0; cursor: pointer; }
+.dance-opts { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+.dance-opt { background: var(--card); border: 2.5px solid var(--line); border-radius: 999px; padding: 7px 12px; font-size: 14px; color: inherit; }
+.dance-opt.on { border-color: var(--pri); background: var(--pri-softer); }
