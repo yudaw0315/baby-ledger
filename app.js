@@ -16,17 +16,25 @@ const fmt = n => Math.round(n).toLocaleString('zh-TW');
 const money = n => (n < 0 ? '-' : '') + '$' + fmt(Math.abs(n));
 const dstr = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const todayStr = () => dstr(new Date());
-const curYm = () => todayStr().slice(0, 7);
 const parseD = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
 const addDays = (s, k) => { const d = parseD(s); d.setDate(d.getDate() + k); return dstr(d); };
 const ymAdd = (ym, k) => { let [y, m] = ym.split('-').map(Number); m += k; while (m > 12) { m -= 12; y++; } while (m < 1) { m += 12; y--; } return `${y}-${pad(m)}`; };
 const dim = ym => { const [y, m] = ym.split('-').map(Number); return new Date(y, m, 0).getDate(); };
+/* 每月區間：從 MSD 號算到隔月 MSD-1 號（例如發薪日 11 號 → 12/11～1/10 算「12月」）。
+   ym 一律代表「這一期開始的那個月」。MSD = 1 就是一般的月曆月份。 */
+let MSD = 11;
+const periodOf = s => +s.slice(8, 10) >= MSD ? s.slice(0, 7) : ymAdd(s.slice(0, 7), -1);
+const curYm = () => periodOf(todayStr());
+const pStart = ym => `${ym}-${pad(MSD)}`;
+const pEnd = ym => MSD === 1 ? `${ym}-${pad(dim(ym))}` : `${ymAdd(ym, 1)}-${pad(MSD - 1)}`;
 const ymLabel = ym => { const [y, m] = ym.split('-').map(Number); return `${y}年${m}月`; };
 const mLabel = ym => `${+ym.slice(5)}月`;
 const WD = ['日', '一', '二', '三', '四', '五', '六'];
 const dayLabel = s => { const d = parseD(s); return `${d.getMonth() + 1}月${d.getDate()}日（${WD[d.getDay()]}）`; };
 const dayShort = s => { const d = parseD(s); return `${d.getMonth() + 1}/${d.getDate()}`; };
 const daysBetween = (a, b) => Math.round((parseD(b) - parseD(a)) / 86400000);
+const pDays = ym => daysBetween(pStart(ym), pEnd(ym)) + 1;
+const pRange = ym => `${dayShort(pStart(ym))}～${dayShort(pEnd(ym))}`;
 const sum = arr => arr.reduce((a, r) => a + r.amount, 0);
 const isIOS = () => /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const isStandalone = () => navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
@@ -106,6 +114,7 @@ function defaultState() {
     notices: [],
     settings: {
       font: 'yozai', theme: 'pink', sysNotify: false,
+      monthStart: 11, // 每月從幾號開始算（發薪日區間）
       dailyRemind: true, remindTime: '21:00',
       billRemind: true, leadDays: 1,
       budgetRemind: true, alertPct: 80,
@@ -118,6 +127,7 @@ function migrate(s) {
   const d = defaultState();
   s.settings = { ...d.settings, ...(s.settings || {}) };
   if (!FONTS.some(f => f.id === s.settings.font)) s.settings.font = 'yozai';
+  s.settings.monthStart = Math.min(28, Math.max(1, Math.round(+s.settings.monthStart) || 1));
   s.meta = { ...d.meta, ...(s.meta || {}) };
   s.meta.lastCat = { ...d.meta.lastCat, ...(s.meta.lastCat || {}) };
   s.cats = s.cats && s.cats.expense && s.cats.income ? s.cats : d.cats;
@@ -130,6 +140,7 @@ function load() {
   return defaultState();
 }
 let S = load();
+MSD = S.settings.monthStart;
 function save() {
   try { localStorage.setItem(KEY, JSON.stringify(S)); }
   catch (e) { toast('⚠️ 儲存失敗，手機空間可能不足'); }
@@ -146,7 +157,7 @@ function cat(type, id) {
 const ico = c => `<span class="cat-ico" style="background:${c.color}45">${c.emoji}</span>`;
 
 /* ---------------- 計算 ---------------- */
-const recsOf = ym => S.records.filter(r => r.date.startsWith(ym));
+const recsOf = ym => { const a = pStart(ym), b = pEnd(ym); return S.records.filter(r => r.date >= a && r.date <= b); };
 function budgetFor(ym) {
   const keys = Object.keys(S.budgets).filter(k => k <= ym).sort();
   return keys.length ? S.budgets[keys[keys.length - 1]] : {};
@@ -157,10 +168,15 @@ function setBudget(ym, catId, val) {
 }
 function isPaid(f, ym) { const p = f.paid && f.paid[ym]; return !!p && p !== 'skip' && S.records.some(r => r.id === p); }
 function fixedIn(ym, type) {
-  return S.fixed.filter(f => (!type || f.type === type) && f.created.slice(0, 7) <= ym &&
+  return S.fixed.filter(f => (!type || f.type === type) && periodOf(f.created) <= ym &&
     (f.active || (f.endYm && (ym < f.endYm || (ym === f.endYm && isPaid(f, ym))))));
 }
-function dueDate(f, ym) { const n = dim(ym); return `${ym}-${pad(f.day === -1 ? n : Math.min(f.day, n))}`; }
+// 這一期裡的繳費日：日期比開始日小的，落在隔月（例如 11 號開始，5 號繳房租 → 隔月 5 號）
+function dueDate(f, ym) {
+  if (f.day === -1) return `${ym}-${pad(dim(ym))}`;
+  const m = f.day >= MSD ? ym : ymAdd(ym, 1);
+  return `${m}-${pad(Math.min(f.day, dim(m)))}`;
+}
 const dayText = d => d === -1 ? '月底' : `${d}號`;
 
 function monthStats(ym) {
@@ -172,7 +188,7 @@ function monthStats(ym) {
   const budget = budgetFor(ym);
   const budgetTotal = Object.entries(budget).filter(([k]) => S.cats.expense.some(c => c.id === k)).reduce((a, [, v]) => a + (+v || 0), 0);
   const plannedExp = fixedExp + budgetTotal;
-  const plannedInc = fixedInc + sum(inc.filter(r => !r.fixedId));
+  const plannedInc = fixedInc; // 預計只看計畫，不混進實際記帳
   const varExp = sum(exp.filter(r => !r.fixedId));
   return { ym, recs, exp, inc, expense, income, balance: income - expense, fxE, fxI, fixedExp, fixedInc, budget, budgetTotal, plannedExp, plannedInc, plannedBal: plannedInc - plannedExp, varExp };
 }
@@ -183,8 +199,8 @@ function byCat(list, type) {
   for (const r of list) m[r.catId] = (m[r.catId] || 0) + r.amount;
   return Object.entries(m).map(([id, v]) => ({ c: cat(type, id), v })).sort((a, b) => b.v - a.v);
 }
-function daysLeftInMonth(ym) { return ym === curYm() ? dim(ym) - new Date().getDate() + 1 : 0; }
-function daysElapsed(ym) { const c = curYm(); return ym === c ? new Date().getDate() : (ym < c ? dim(ym) : 0); }
+function daysLeftInMonth(ym) { return ym === curYm() ? daysBetween(todayStr(), pEnd(ym)) + 1 : 0; }
+function daysElapsed(ym) { const c = curYm(); return ym === c ? daysBetween(pStart(ym), todayStr()) + 1 : (ym < c ? pDays(ym) : 0); }
 
 /* ---------------- 吉祥物：寶貝豬 ---------------- */
 function pig(mood = 'happy', size = 80) {
@@ -257,34 +273,10 @@ function addRecordRaw(o) {
   S.records.push(r);
   return r;
 }
-function processFixed() {
-  const t = todayStr(), cym = curYm();
-  let n = 0;
-  for (const f of S.fixed) {
-    if (!f.auto || !f.active) continue;
-    let ym = f.created.slice(0, 7), guard = 0;
-    while (ym <= cym && guard++ < 72) {
-      const due = dueDate(f, ym);
-      if (!(f.paid && f.paid[ym]) && due >= f.created && due <= t) {
-        const r = addRecordRaw({ type: f.type, amount: f.amount, catId: f.catId, date: due, note: f.name, fixedId: f.id });
-        (f.paid = f.paid || {})[ym] = r.id; n++;
-        pushNotice(f.type === 'expense' ? '💸' : '💰', `已自動記帳：${f.name}`, `${f.type === 'expense' ? '支出' : '收入'} ${money(f.amount)}・${dayLabel(due)}`, false, `auto:${f.id}:${ym}`);
-      }
-      ym = ymAdd(ym, 1);
-    }
-  }
-  if (n) save();
-  return n;
-}
+// 固定收支只是「預計」：不會自動記帳。按「繳了／入帳」會打開記一筆，先帶入預計金額，實際多少就改多少。
 function payFixed(id, ym) {
   const f = S.fixed.find(x => x.id === id); if (!f) return;
-  const before = monthStats(ym);
-  const date = ym === curYm() ? todayStr() : dueDate(f, ym);
-  const r = addRecordRaw({ type: f.type, amount: f.amount, catId: f.catId, date, note: f.name, fixedId: f.id });
-  (f.paid = f.paid || {})[ym] = r.id;
-  save(); burst(); toast(`${f.type === 'expense' ? '已記下' : '入帳'}「${esc(f.name)}」${money(f.amount)} ✓`);
-  if (f.type === 'expense') budgetCheck(before, monthStats(ym), f.catId, ym);
-  render();
+  openEntry({ fixedId: f.id, ym });
 }
 
 /* ---------------- 通知 ---------------- */
@@ -309,13 +301,14 @@ function budgetCheck(before, after, catId, ym) {
   if (!S.settings.budgetRemind || ym !== curYm()) return;
   const ths = [S.settings.alertPct, 100];
   const hit = (b, a, plan) => { let h = 0; if (plan > 0) for (const x of ths) if (b < plan * x / 100 && a >= plan * x / 100) h = x; return h; };
+  // catId 為 null（例如繳固定支出）時只看整月，不跳分類提醒
   const c = cat('expense', catId);
-  const planC = catPlan(after, catId), bC = catActual(before, catId), aC = catActual(after, catId);
+  const planC = catId ? catPlan(after, catId) : 0, bC = catId ? catActual(before, catId) : 0, aC = catId ? catActual(after, catId) : 0;
   const hc = hit(bC, aC, planC), ht = hit(before.expense, after.expense, after.plannedExp);
   const alerts = [];
   if (hc === 100) alerts.push({ mood: 'cry', icon: c.emoji, title: `「${c.name}」超出預算了！`, body: `預計 ${money(planC)}，已經花了 ${money(aC)}，超支 ${money(aC - planC)} 🥺`, key: `bud:${ym}:${catId}:100` });
   else if (hc) alerts.push({ mood: 'worried', icon: c.emoji, title: `「${c.name}」預算用了 ${Math.round(aC / planC * 100)}%`, body: `預計 ${money(planC)}，還剩 ${money(planC - aC)} 可以花喔`, key: `bud:${ym}:${catId}:${hc}` });
-  if (ht === 100) alerts.push({ mood: 'cry', icon: '🚨', title: '這個月的預計支出超支了！', body: `預計 ${money(after.plannedExp)}，已花 ${money(after.expense)}，超出 ${money(after.expense - after.plannedExp)}`, key: `tot:${ym}:100` });
+  if (ht === 100) alerts.push({ mood: 'cry', icon: '🚨', title: '這個月的實際支出超過預計了！', body: `預計 ${money(after.plannedExp)}，已花 ${money(after.expense)}，超出 ${money(after.expense - after.plannedExp)}`, key: `tot:${ym}:100` });
   else if (ht) alerts.push({ mood: 'worried', icon: '⚠️', title: `本月預計支出已用 ${Math.round(after.expense / after.plannedExp * 100)}%`, body: `還剩 ${money(after.plannedExp - after.expense)}，月底前要省著點花喔`, key: `tot:${ym}:${ht}` });
   const fresh = alerts.filter(a => pushNotice(a.icon, a.title, a.body, true, a.key, 'stats'));
   if (fresh.length) {
@@ -325,17 +318,16 @@ function budgetCheck(before, after, catId, ym) {
 }
 function dailyCheck(force) {
   const t = todayStr(), cym = curYm();
-  processFixed();
   if (!force && S.meta.lastCheck === t) return;
   if (S.settings.billRemind) {
     for (const f of S.fixed.filter(x => x.type === 'expense' && x.active)) {
       const s = fixedStatus(f, cym);
-      if (s.st === 'soon') pushNotice('📅', s.left === 0 ? `今天要繳「${f.name}」喔` : `「${f.name}」再 ${s.left} 天要繳`, `${money(f.amount)}・${dayLabel(s.due)}${f.auto ? '（到時候會自動記帳）' : ''}`, true, `bill:${f.id}:${t}`, 'home');
-      else if (s.st === 'overdue') pushNotice('⏰', `「${f.name}」還沒記帳喔`, `繳費日是 ${dayLabel(s.due)}，繳了記得在首頁按「繳了」`, true, `billod:${f.id}:${cym}`, 'home');
+      if (s.st === 'soon') pushNotice('📅', s.left === 0 ? `今天要繳「${f.name}」喔` : `「${f.name}」再 ${s.left} 天要繳`, `預計 ${money(f.amount)}・${dayLabel(s.due)}，繳完記得記下實際金額`, true, `bill:${f.id}:${t}`, 'home');
+      else if (s.st === 'overdue') pushNotice('⏰', `「${f.name}」還沒記帳喔`, `繳費日是 ${dayLabel(s.due)}，繳了記得在首頁按「繳了」記下實際金額`, true, `billod:${f.id}:${cym}`, 'home');
     }
   }
   if (S.settings.monthReport) {
-    if (t === `${cym}-${pad(dim(cym))}`) pushNotice('🗓️', '今天是月底囉！', '來看看這個月花了多少、存了多少吧～', true, `monthend:${cym}`, 'stats');
+    if (t === pEnd(cym)) pushNotice('🗓️', '今天是這個月的最後一天囉！', `${pRange(cym)} 花了多少、存了多少，來看看吧～`, true, `monthend:${cym}`, 'stats');
     const prev = ymAdd(cym, -1);
     if (S.meta.lastReport < prev && recsOf(prev).length) {
       S.meta.lastReport = prev;
@@ -393,7 +385,7 @@ function billEvent(f) {
 function calendarEvents(kind, id) {
   const cym = curYm();
   if (kind === 'daily') return [{ uid: 'daily-reminder', date: todayStr(), time: S.settings.remindTime, rrule: 'FREQ=DAILY', title: '🐷 寶貝記帳時間到！', desc: '今天花了什麼呢？打開寶貝記帳記一下吧～', alarms: ['PT0S'] }];
-  if (kind === 'report') return [{ uid: 'month-report', date: `${cym}-${pad(dim(cym))}`, time: '20:00', rrule: 'FREQ=MONTHLY;BYMONTHDAY=-1', title: '🎉 月底結算時間！', desc: '這個月存了多少錢呢？打開寶貝記帳看看成績單吧！', alarms: ['PT0S'] }];
+  if (kind === 'report') return [{ uid: 'month-report', date: pEnd(cym), time: '20:00', rrule: `FREQ=MONTHLY;BYMONTHDAY=${MSD === 1 ? -1 : MSD - 1}`, title: '🎉 這個月結算時間！', desc: '這個月存了多少錢呢？打開寶貝記帳看看成績單吧！', alarms: ['PT0S'] }];
   if (kind === 'bill') { const f = S.fixed.find(x => x.id === id); return f ? [billEvent(f)] : []; }
   if (kind === 'bills') return S.fixed.filter(f => f.type === 'expense' && f.active).map(billEvent);
   return [];
@@ -484,7 +476,7 @@ function burst() {
 function monthSw() {
   const isCur = ui.month === curYm();
   return `<div class="month-sw"><button class="mbtn" data-act="mprev" aria-label="上個月">‹</button>
-    <button class="mlabel thick" data-act="mnow">${ymLabel(ui.month)}${isCur ? '' : '<small>回本月</small>'}</button>
+    <button class="mlabel thick" data-act="mnow">${ymLabel(ui.month)}${isCur ? '' : '<small>回本月</small>'}${MSD > 1 ? `<span class="mrange">${pRange(ui.month)}</span>` : ''}</button>
     <button class="mbtn" data-act="mnext" aria-label="下個月">›</button></div>`;
 }
 function recRow(r, showDate) {
@@ -506,7 +498,7 @@ function renderHome() {
 
   h += `<div class="hero"><div class="hero-top"><div class="hero-l"><div class="lbl">${isCur ? '本月' : mLabel(ym)}結餘</div><div class="big num">${money(st.balance)}</div></div><div class="hero-r">${pig(mood, 92)}</div></div>
     <div class="bubble">${pickMsg(mood)}</div>
-    <div class="row"><div class="pill">收入<b class="num">${money(st.income)}</b></div><div class="pill">支出<b class="num">${money(st.expense)}</b></div><div class="pill">預計結餘<b class="num">${money(st.plannedBal)}</b></div></div>
+    <div class="row"><div class="pill">實際收入<b class="num">${money(st.income)}</b></div><div class="pill">實際支出<b class="num">${money(st.expense)}</b></div></div>
     ${allInc ? `<div class="savings">🐷 撲滿累計存下 ${money(allInc - allExp)}</div>` : ''}</div>`;
 
   if (isCur && isIOS() && !isStandalone() && !S.meta.hideInstall)
@@ -519,12 +511,13 @@ function renderHome() {
   if (st.plannedExp > 0) {
     const p = st.expense / st.plannedExp, left = st.plannedExp - st.expense;
     h += `<div class="prog ${progCls(p)}"><i style="width:${Math.min(100, p * 100).toFixed(1)}%"></i></div>
-      <div class="plan-nums"><div>預計支出<b class="num">${money(st.plannedExp)}</b></div><div>實際支出<b class="num">${money(st.expense)}</b></div><div>${left >= 0 ? '還可以花' : '已超支'}<b class="num ${left >= 0 ? '' : 'neg'}">${money(Math.abs(left))}</b></div></div>`;
+      <div class="plan-nums"><div>預計支出<b class="num">${money(st.plannedExp)}</b></div><div>實際支出<b class="num">${money(st.expense)}</b></div><div>${left >= 0 ? '剩餘預算' : '超出預算'}<b class="num ${left >= 0 ? '' : 'neg'}">${money(Math.abs(left))}</b></div></div>`;
     if (isCur) {
       const varLeft = st.budgetTotal - st.varExp, dl = daysLeftInMonth(ym);
-      if (st.budgetTotal > 0 && varLeft > 0) h += `<div class="tip">🍀 接下來 ${dl} 天，每天可以花 <b class="num">${money(varLeft / dl)}</b></div>`;
+      if (st.budgetTotal > 0 && varLeft > 0) h += `<div class="tip">🍀 照預計，接下來 ${dl} 天每天還能花 <b class="num">${money(varLeft / dl)}</b></div>`;
       else if (st.budgetTotal > 0) h += `<div class="tip over">🥺 這個月的變動花費已超出預計 ${money(-varLeft)}，先省一點點～</div>`;
     }
+    h += `<div class="small muted" style="margin-top:10px">💡 預計只是你的計畫；結餘和花費都只算你實際記的帳。預計結餘 ${money(st.plannedBal)}</div>`;
   } else {
     h += `<div class="empty">${pig('hello', 64)}還沒設定預計支出喔～<br>設定好每個分類要花多少，我會幫你盯預算！</div><button class="btn block" data-act="tab" data-tab="plan" style="margin-top:8px">去設定計畫 📝</button>`;
   }
@@ -548,7 +541,7 @@ function renderHome() {
   const fx = [...st.fxE, ...st.fxI].sort((a, b) => dueDate(a, ym).localeCompare(dueDate(b, ym)));
   const paidN = fx.filter(f => fixedStatus(f, ym).st === 'paid').length;
   h += `<div class="card"><div class="card-t">📌 <span class="grow thick">每月固定收支</span>${fx.length ? `<span class="small muted">已入帳 ${paidN}/${fx.length}</span>` : ''}</div>`;
-  h += fx.length ? fx.map(f => fixedRow(f, ym)).join('') : `<div class="empty">像房租、電話費、訂閱、薪水<br>加進來就會每月自動提醒＆記帳 ✨</div><button class="add-line" data-act="fxnew" data-type="expense">＋ 新增固定支出</button>`;
+  h += fx.length ? fx.map(f => fixedRow(f, ym)).join('') : `<div class="empty">像房租、電話費、訂閱、薪水<br>加進來，到期會提醒你，繳了再記實際金額 ✨</div><button class="add-line" data-act="fxnew" data-type="expense">＋ 新增固定支出</button>`;
   h += `</div>`;
 
   // 本月花費前三
@@ -571,19 +564,21 @@ function fixedRow(f, ym) {
     case 'overdue': chip = `<button class="chip act" data-act="fxpay" data-id="${f.id}" data-ym="${ym}">${inc ? '入帳了' : '繳了'} ✓</button>`; break;
     default: chip = `<button class="chip ${s.st === 'soon' ? 'soon' : ''}" data-act="fxpay" data-id="${f.id}" data-ym="${ym}">${s.left === 0 ? '今天' : s.left === 1 ? '明天' : s.left + '天後'}・${inc ? '入帳' : '繳了'}</button>`;
   }
-  const sub = `每月${dayText(f.day)}${f.auto ? '・自動記帳' : ''}${s.st === 'overdue' ? '・<span class="neg">已過繳費日</span>' : ''}`;
-  return `<div class="fx">${ico(c)}<div class="mid" data-act="fxedit" data-id="${f.id}"><div class="nm">${esc(f.name)} <b class="num ${inc ? 'pos' : ''}" style="font-size:14px">${inc ? '+' : ''}${money(f.amount)}</b></div><div class="sub">${sub}</div></div>${chip}</div>`;
+  const rec = s.st === 'paid' ? S.records.find(r => r.id === s.rid) : null;
+  const sub = `每月${dayText(f.day)}・預計 ${money(f.amount)}${s.st === 'overdue' ? '・<span class="neg">已過繳費日</span>' : ''}`;
+  const shown = rec ? rec.amount : f.amount;
+  return `<div class="fx">${ico(c)}<div class="mid" data-act="fxedit" data-id="${f.id}"><div class="nm">${esc(f.name)} ${rec ? `<b class="num ${inc ? 'pos' : ''}" style="font-size:14px">${inc ? '+' : ''}${money(shown)}</b>` : ''}</div><div class="sub">${sub}</div></div>${chip}</div>`;
 }
 
 /* ---------------- 明細 / 日曆 ---------------- */
 function renderCal() {
   const ym = ui.month, st = monthStats(ym), t = todayStr();
-  if (!ui.selDay.startsWith(ym)) ui.selDay = ym === curYm() ? t : `${ym}-01`;
+  if (periodOf(ui.selDay) !== ym) ui.selDay = ym === curYm() ? t : pStart(ym);
   let h = header('收支明細', bellGear()) + monthSw();
   h += `<div class="strip"><div>收入<b class="num pos">${money(st.income)}</b></div><div>支出<b class="num neg">${money(st.expense)}</b></div><div>結餘<b class="num">${money(st.balance)}</b></div></div>`;
   h += `<div class="seg"><button class="${ui.calMode === 'cal' ? 'on' : ''}" data-act="calmode" data-mode="cal">📅 日曆</button><button class="${ui.calMode === 'list' ? 'on' : ''}" data-act="calmode" data-mode="list">📋 清單</button></div>`;
   if (ui.calMode === 'cal') {
-    const n = dim(ym), first = parseD(`${ym}-01`).getDay();
+    const n = pDays(ym), p0 = pStart(ym), first = parseD(p0).getDay();
     const dayExp = {}, dayInc = {}, dayVar = {};
     for (const r of st.recs) {
       const m = r.type === 'expense' ? dayExp : dayInc; m[r.date] = (m[r.date] || 0) + r.amount;
@@ -592,8 +587,10 @@ function renderCal() {
     const max = Math.max(1, ...Object.values(dayVar));
     let g = WD.map((w, i) => `<div class="wd ${i === 0 ? 'sun' : ''}">${w}</div>`).join('');
     for (let i = 0; i < first; i++) g += `<div class="d blank"></div>`;
-    for (let d = 1; d <= n; d++) {
-      const ds = `${ym}-${pad(d)}`, v = dayExp[ds] || 0;
+    for (let i = 0; i < n; i++) {
+      const ds = addDays(p0, i), v = dayExp[ds] || 0, dd = +ds.slice(8);
+      // 跨月的區間：第一天和每月 1 號標上月份，看得出換月了
+      const d = i === 0 || dd === 1 ? `<span class="mo">${+ds.slice(5, 7)}月</span>${dd}` : dd;
       const lv = v ? Math.max(1, Math.min(3, Math.ceil((dayVar[ds] || 0) / max * 3))) : 0;
       const bg = ['', 'var(--pri-soft)', 'color-mix(in srgb, var(--pri) 30%, #fff)', 'color-mix(in srgb, var(--pri) 48%, #fff)'][lv];
       g += `<button class="d ${ds === t ? 'today' : ''} ${ds === ui.selDay ? 'sel' : ''} ${ds > t ? 'future' : ''}" data-act="day" data-date="${ds}" ${bg ? `style="background:${bg}"` : ''}>${d}${v ? `<span class="v">${compact(v)}</span>` : ''}${dayInc[ds] ? '<span class="inc"></span>' : ''}</button>`;
@@ -630,20 +627,20 @@ function donut(items, total, size = 200) {
   return `<svg width="${size}" height="${size}" viewBox="0 0 200 200" style="animation:pop .5s ease">${segs}</svg>`;
 }
 function dailyBars(ym, st) {
-  const n = dim(ym), vals = Array(n).fill(0), t = todayStr();
-  st.exp.filter(r => !r.fixedId).forEach(r => vals[+r.date.slice(8) - 1] += r.amount);
+  const n = pDays(ym), p0 = pStart(ym), vals = Array(n).fill(0), t = todayStr();
+  st.exp.filter(r => !r.fixedId).forEach(r => vals[daysBetween(p0, r.date)] += r.amount);
   const max = Math.max(...vals, 1), W = n * 12, H = 110;
   let s = '';
   vals.forEach((v, i) => {
-    const x = i * 12 + 2.5, hgt = v ? Math.max(4, v / max * (H - 14)) : 3, ds = `${ym}-${pad(i + 1)}`;
-    s += `<rect x="${x}" y="${H - hgt}" width="7" height="${hgt}" rx="3.5" fill="${v ? (ds === t ? 'var(--pri-deep)' : 'var(--pri)') : 'var(--pri-soft)'}"><title>${i + 1}日 ${money(v)}</title></rect>`;
+    const x = i * 12 + 2.5, hgt = v ? Math.max(4, v / max * (H - 14)) : 3, ds = addDays(p0, i);
+    s += `<rect x="${x}" y="${H - hgt}" width="7" height="${hgt}" rx="3.5" fill="${v ? (ds === t ? 'var(--pri-deep)' : 'var(--pri)') : 'var(--pri-soft)'}"><title>${dayShort(ds)} ${money(v)}</title></rect>`;
   });
   const de = daysElapsed(ym);
   if (de && st.varExp) {
     const avg = st.varExp / de, y = H - Math.min(1, avg / max) * (H - 14);
     s += `<line x1="0" x2="${W}" y1="${y}" y2="${y}" stroke="var(--orange)" stroke-width="1.5" stroke-dasharray="4 4"/><text x="${W}" y="${y - 4}" text-anchor="end" font-size="10" fill="var(--orange)">日均 ${fmt(avg)}</text>`;
   }
-  [1, 5, 10, 15, 20, 25, n].forEach(d => { s += `<text x="${(d - 1) * 12 + 6}" y="${H + 14}" text-anchor="middle" font-size="9.5" fill="var(--muted)">${d}</text>`; });
+  [0, 5, 10, 15, 20, 25, n - 1].forEach(i => { const ds = addDays(p0, i), dd = +ds.slice(8); s += `<text x="${i * 12 + 6}" y="${H + 14}" text-anchor="middle" font-size="9.5" fill="var(--muted)">${i === 0 || ds.slice(0, 7) !== ym ? dayShort(ds) : dd}</text>`; });
   return `<svg class="chart" viewBox="0 -6 ${W} ${H + 22}">${s}</svg>`;
 }
 function trendChart(ym) {
@@ -718,7 +715,7 @@ function renderPlan() {
   h += `</div>`;
 
   h += `<div class="card"><div class="card-t">🎯 <span class="grow thick">預計支出（每個分類想花多少）</span></div>
-    <div class="small muted" style="margin:-4px 2px 8px;line-height:1.5">填「變動花費」的預算就好，固定支出會自動算進去。這個月的設定會沿用到之後的月份。</div>`;
+    <div class="small muted" style="margin:-4px 2px 8px;line-height:1.5">填「變動花費」的預算就好，固定支出會算進預計支出。這只是計畫，實際花費以你記的帳為準。這個月的設定會沿用到之後的月份。</div>`;
   h += S.cats.expense.map(c => {
     const v = +st.budget[c.id] || 0, fx = st.fxE.filter(f => f.catId === c.id).reduce((a, f) => a + f.amount, 0), last = catActual(prev, c.id);
     const sub = [fx ? `固定 ${money(fx)}` : '', `上月花 ${money(last)}`].filter(Boolean).join('・');
@@ -733,8 +730,10 @@ let E = null;
 function openEntry(o = {}) {
   const r = o.id ? S.records.find(x => x.id === o.id) : null;
   if (o.id && !r) { toast('找不到這筆紀錄'); return; }
-  const type = r ? r.type : (o.type || 'expense');
-  E = r ? { id: r.id, type: r.type, expr: String(r.amount), catId: r.catId, date: r.date, note: r.note || '', fixedId: r.fixedId }
+  const fx = o.fixedId ? S.fixed.find(x => x.id === o.fixedId) : null;
+  const type = r ? r.type : fx ? fx.type : (o.type || 'expense');
+  E = r ? { id: r.id, type: r.type, expr: String(r.amount), catId: r.catId, date: r.date, note: r.note || '', fixedId: r.fixedId, fresh: true }
+    : fx ? { type, expr: String(fx.amount), catId: fx.catId, date: o.ym === curYm() ? todayStr() : dueDate(fx, o.ym), note: fx.name, fixedId: fx.id, fixYm: o.ym, fresh: true }
     : { type, expr: '', catId: S.meta.lastCat[type] || S.cats[type][0].id, date: o.date || todayStr(), note: '' };
   if (!S.cats[E.type].some(c => c.id === E.catId)) E.catId = S.cats[E.type][0].id;
   openSheet('entry', entryHTML, 'entry');
@@ -766,10 +765,14 @@ function entryHTML() {
 function updateAmount() {
   const v = evalExpr(E.expr);
   const ex = $('#e-expr'), am = $('#e-amt'); if (!am) return;
-  ex.textContent = /[+-]/.test(E.expr) ? E.expr.replace(/-/g, ' − ').replace(/\+/g, ' ＋ ') : '';
+  const fx = E.fixedId && S.fixed.find(f => f.id === E.fixedId);
+  ex.textContent = /[+-]/.test(E.expr) ? E.expr.replace(/-/g, ' − ').replace(/\+/g, ' ＋ ')
+    : fx ? `📌 ${fx.name}・預計 ${money(fx.amount)}，實際多少就打多少` : '';
   am.textContent = '$' + fmt(v);
 }
 function keyPress(k) {
+  // 帶入的金額（預計金額或修改舊紀錄）：第一個數字直接取代，不用先按 C
+  if (E.fresh) { E.fresh = false; if (/^\d/.test(k)) { E.expr = ''; updateAmount(); } }
   let x = E.expr;
   if (k === 'C') x = '';
   else if (k === '⌫') x = x.slice(0, -1);
@@ -784,20 +787,24 @@ function saveEntry() {
   const box = $('#e-amtbox');
   if (amt <= 0) { box.animate([{ transform: 'translateX(0)' }, { transform: 'translateX(-8px)' }, { transform: 'translateX(8px)' }, { transform: 'translateX(0)' }], { duration: 280 }); toast('先輸入金額喔 🐷'); return; }
   E.note = $('#e-note').value.trim();
-  const ym = E.date.slice(0, 7);
+  const ym = periodOf(E.date);
   const before = monthStats(ym);
   const c = cat(E.type, E.catId);
   if (E.id) {
     const r = S.records.find(x => x.id === E.id);
     Object.assign(r, { type: E.type, amount: amt, catId: E.catId, date: E.date, note: E.note });
-  } else addRecordRaw({ type: E.type, amount: amt, catId: E.catId, date: E.date, note: E.note });
+  } else {
+    const nr = addRecordRaw({ type: E.type, amount: amt, catId: E.catId, date: E.date, note: E.note, fixedId: E.fixedId });
+    const fx = E.fixYm && S.fixed.find(f => f.id === E.fixedId);
+    if (fx) (fx.paid = fx.paid || {})[E.fixYm] = nr.id;
+  }
   S.meta.lastCat[E.type] = E.catId;
   save();
   const wasEdit = !!E.id, type = E.type;
   closeLayer(sheets.entry && sheets.entry.ov);
   burst();
   toast(`${c.emoji} ${wasEdit ? '修改好囉！' : (type === 'expense' ? '記好囉！' : '進帳囉～')} ${money(amt)}`);
-  if (type === 'expense') budgetCheck(before, monthStats(ym), E.catId, ym);
+  if (type === 'expense') budgetCheck(before, monthStats(ym), E.fixedId ? null : E.catId, ym);
   if (ui.tab === 'cal') ui.selDay = E.date;
   render();
 }
@@ -812,7 +819,7 @@ function deleteEntry() {
 let F = null;
 function openFixedEdit(id, type = 'expense') {
   const f = id ? S.fixed.find(x => x.id === id) : null;
-  F = f ? { ...f } : { type, name: '', amount: 0, catId: type === 'expense' ? 'home' : 'salary', day: 5, auto: true, active: true };
+  F = f ? { ...f } : { type, name: '', amount: 0, catId: type === 'expense' ? 'home' : 'salary', day: 5, active: true };
   if (!S.cats[F.type].some(c => c.id === F.catId)) F.catId = S.cats[F.type][0].id;
   openSheet('fixed', fixedHTML);
 }
@@ -822,13 +829,10 @@ function fixedHTML() {
   return `<div class="sheet-h"><h2 class="sticker">${wob((isNew ? '新增' : '編輯') + '固定' + (inc ? '收入' : '支出'))}</h2><button class="x-btn" data-act="close">✕</button></div>
     ${isNew ? `<div class="seg"><button class="${!inc ? 'on' : ''}" data-act="fetype" data-type="expense">固定支出</button><button class="${inc ? 'on' : ''}" data-act="fetype" data-type="income">固定收入</button></div>` : ''}
     <div class="field"><label>名稱</label><input id="fe-name" value="${esc(F.name)}" placeholder="${inc ? '例如：薪水' : '例如：房租、電話費、Netflix'}" maxlength="20"></div>
-    <div class="field"><label>每月金額</label><input id="fe-amt" type="text" inputmode="numeric" pattern="[0-9]*" value="${F.amount || ''}" placeholder="0"></div>
+    <div class="field"><label>每月預計金額</label><input id="fe-amt" type="text" inputmode="numeric" pattern="[0-9]*" value="${F.amount || ''}" placeholder="0"><div class="small muted" style="margin-top:6px">只是預計，不會自動記帳。${inc ? '入帳' : '繳費'}時按「${inc ? '入帳' : '繳了'}」記下實際金額才算數。</div></div>
     <div class="field"><label>分類</label><div class="mini-cats">${S.cats[F.type].map(c => `<button class="${c.id === F.catId ? 'on' : ''}" data-act="fecat" data-id="${c.id}">${c.emoji} ${esc(c.name)}</button>`).join('')}</div></div>
     <div class="field"><label>每個月幾號${inc ? '入帳' : '要繳'}</label><div class="day-grid">${days.map(d => `<button class="${F.day === d ? 'on' : ''}" data-act="feday" data-d="${d}">${d}</button>`).join('')}<button class="wide ${F.day === -1 ? 'on' : ''}" data-act="feday" data-d="-1">月底</button></div></div>
-    <div class="card" style="padding:4px 14px">
-      <div class="sw-row"><div class="mid"><div class="nm">到期自動記帳</div><div class="sub">到了那天自動幫你記一筆，不用手動按</div></div><button class="switch ${F.auto ? 'on' : ''}" data-act="fesw" data-k="auto" aria-label="自動記帳"></button></div>
-      ${isNew ? '' : `<div class="sw-row"><div class="mid"><div class="nm">啟用中</div><div class="sub">不用了（例如解約）就關掉，過去的紀錄會保留</div></div><button class="switch ${F.active ? 'on' : ''}" data-act="fesw" data-k="active" aria-label="啟用"></button></div>`}
-    </div>
+    ${isNew ? '' : `<div class="card" style="padding:4px 14px"><div class="sw-row"><div class="mid"><div class="nm">啟用中</div><div class="sub">不用了（例如解約）就關掉，過去的紀錄會保留</div></div><button class="switch ${F.active ? 'on' : ''}" data-act="fesw" data-k="active" aria-label="啟用"></button></div></div>`}
     <button class="btn block" data-act="fesave">${isNew ? '新增' : '儲存'} ✓</button>
     ${!isNew && !inc ? `<button class="btn ghost block" data-act="cal-add" data-kind="bill" data-id="${F.id}" style="margin-top:8px">📅 加到 iPhone 行事曆提醒</button>` : ''}
     ${isNew ? '' : `<button class="del-link" data-act="fedel">🗑️ 刪除這個項目</button>`}`;
@@ -846,7 +850,7 @@ function saveFixed() {
     Object.assign(f, F);
   } else S.fixed.push({ ...F, id: uid(), created: todayStr(), paid: {} });
   const isNew = !F.id;
-  save(); processFixed(); closeLayer(sheets.fixed && sheets.fixed.ov);
+  save(); closeLayer(sheets.fixed && sheets.fixed.ov);
   toast(isNew ? '📌 新增好囉！' : '✏️ 修改好囉！');
   render();
 }
@@ -877,6 +881,10 @@ function settingsHTML() {
   const s = S.settings;
   const perm = 'Notification' in window ? Notification.permission : 'unsupported';
   return `<div class="sheet-h"><h2 class="sticker">${wob('設定')}</h2><button class="x-btn" data-act="close">✕</button></div>
+  <div class="sec-t">📆 每月區間</div>
+  <div class="card" style="padding:4px 14px">
+    <div class="sw-row"><div class="mid"><div class="nm">每月從幾號開始算</div><div class="sub">照發薪日算。現在這個月是 ${pRange(curYm())}</div></div><select id="set-msd">${Array.from({ length: 28 }, (_, i) => i + 1).map(d => `<option value="${d}" ${MSD === d ? 'selected' : ''}>${d === 1 ? '1 號（一般月份）' : `${d} 號`}</option>`).join('')}</select></div>
+  </div>
   <div class="sec-t">🔔 通知提醒</div>
   <div class="card" style="padding:4px 14px">
     <div class="sw-row"><div class="mid"><div class="nm">App 通知</div><div class="sub">${perm === 'granted' && s.sysNotify ? '已開啟 ✓' : perm === 'denied' ? '通知被封鎖了，請到 iPhone 設定 → 通知 → 寶貝記帳 打開' : perm === 'unsupported' ? 'iPhone 要先「加入主畫面」再從主畫面打開，才能開通知（iOS 16.4 以上）' : '打開 App 時跳出預算、繳費等通知'}</div></div><button class="switch ${s.sysNotify && perm === 'granted' ? 'on' : ''}" data-act="notifyperm" aria-label="App 通知"></button></div>
@@ -885,8 +893,8 @@ function settingsHTML() {
     ${swRow('billRemind', '固定支出繳費提醒', '繳費日前提醒你', `<select id="set-lead">${[0, 1, 2, 3, 5].map(d => `<option value="${d}" ${+s.leadDays === d ? 'selected' : ''}>${d ? `前${d}天` : '當天'}</option>`).join('')}</select>`)}
     ${s.billRemind ? `<button class="btn ghost block" data-act="cal-add" data-kind="bills" style="margin:0 0 12px">📅 把繳費日加到 iPhone 行事曆</button>` : ''}
     ${swRow('budgetRemind', '預算快超支提醒', '分類或整月花到這個比例就提醒', `<select id="set-pct">${[70, 80, 90].map(p => `<option value="${p}" ${+s.alertPct === p ? 'selected' : ''}>${p}%</option>`).join('')}</select>`)}
-    ${swRow('monthReport', '月底結算報告', '月底提醒＋新月份第一次打開時送上成績單')}
-    ${s.monthReport ? `<button class="btn ghost block" data-act="cal-add" data-kind="report" style="margin:0 0 12px">📅 把月底結算加到 iPhone 行事曆</button>` : ''}
+    ${swRow('monthReport', '每月結算報告', '每月最後一天提醒＋新的一個月第一次打開時送上成績單')}
+    ${s.monthReport ? `<button class="btn ghost block" data-act="cal-add" data-kind="report" style="margin:0 0 12px">📅 把每月結算加到 iPhone 行事曆</button>` : ''}
   </div>
   <div class="small muted" style="margin:-4px 6px 4px;line-height:1.6">💡 網頁 App 關著的時候沒辦法自己跳通知，所以「準時提醒」是加到 iPhone 內建行事曆，時間到行事曆就會跳通知；打開 App 時的預算、繳費提醒則由 App 直接通知。</div>
   <button class="btn ghost block" data-act="testnotify" style="margin-top:8px">🐷 試發一則通知</button>
@@ -993,7 +1001,7 @@ function showReport(ym) {
   let cmp = '';
   if (pv.expense > 0) { const d = (st.expense - pv.expense) / pv.expense * 100; cmp = `<div class="small" style="margin-bottom:12px">比上個月${d <= 0 ? '<b class="pos">少花了 ' + Math.abs(d).toFixed(0) + '%</b> 👏' : '<b class="neg">多花了 ' + d.toFixed(0) + '%</b>'}</div>`; }
   let plan = '';
-  if (st.plannedExp > 0) { const d = st.plannedExp - st.expense; plan = `<div class="small" style="margin-bottom:6px">預計支出 ${money(st.plannedExp)}，${d >= 0 ? `<b class="pos">省下 ${money(d)}</b>` : `<b class="neg">超支 ${money(-d)}</b>`}</div>`; }
+  if (st.plannedExp > 0) { const d = st.plannedExp - st.expense; plan = `<div class="small" style="margin-bottom:6px">預計支出 ${money(st.plannedExp)}，實際花了 ${money(st.expense)}，${d >= 0 ? `<b class="pos">比預計少花 ${money(d)}</b>` : `<b class="neg">比預計多花 ${money(-d)}</b>`}</div>`; }
   openModal(`${pig(good ? 'wow' : 'cry', 104)}<h3 class="sticker">${wob(ymLabel(ym) + '成績單')}</h3>
     <div class="report-grid"><div>收入<b class="num pos">${money(st.income)}</b></div><div>支出<b class="num neg">${money(st.expense)}</b></div><div>結餘<b class="num">${money(st.balance)}</b></div></div>
     ${plan}${cmp}
@@ -1085,7 +1093,7 @@ const A = {
   settings: () => { if (sheets.notices) closeLayer(sheets.notices.ov); openSettings(); },
   close: () => closeLayer(),
   // 記一筆
-  etype: el => { if (E.type === el.dataset.type) return; E.note = $('#e-note').value; E.type = el.dataset.type; E.catId = S.meta.lastCat[E.type] || S.cats[E.type][0].id; if (!S.cats[E.type].some(c => c.id === E.catId)) E.catId = S.cats[E.type][0].id; refreshSheet('entry'); updateAmount(); },
+  etype: el => { if (E.type === el.dataset.type) return; E.note = $('#e-note').value; E.type = el.dataset.type; if (!E.id) { delete E.fixedId; delete E.fixYm; } E.catId = S.meta.lastCat[E.type] || S.cats[E.type][0].id; if (!S.cats[E.type].some(c => c.id === E.catId)) E.catId = S.cats[E.type][0].id; refreshSheet('entry'); updateAmount(); },
   ecat: el => {
     E.catId = el.dataset.id;
     $$('#e-cats .cat-b').forEach(b => b.classList.toggle('on', b.dataset.id === E.catId));
@@ -1151,6 +1159,12 @@ document.addEventListener('change', e => {
   else if (t.id === 'set-time') { S.settings.remindTime = t.value || '21:00'; save(); }
   else if (t.id === 'set-lead') { S.settings.leadDays = +t.value; save(); }
   else if (t.id === 'set-pct') { S.settings.alertPct = +t.value; save(); }
+  else if (t.id === 'set-msd') {
+    S.settings.monthStart = MSD = +t.value; save();
+    ui.month = curYm(); ui.selDay = todayStr();
+    refreshSheet('settings'); render();
+    toast(`📆 改好囉！這個月是 ${pRange(curYm())}`);
+  }
   else if (t.id === 'import-file' && t.files[0]) { importJSON(t.files[0]); t.value = ''; }
 });
 let budTimer;
@@ -1186,6 +1200,13 @@ function init() {
   setTimeout(reminderTick, 1500);
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => { });
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
+    // 有新版本裝好時自動重新整理一次（正在記帳、有視窗打開時就不打擾，下次打開再更新）
+    const hadCtl = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!hadCtl || window.__swReloaded) return;
+      const busy = $('#layer') && $('#layer').children.length;
+      if (!busy) { window.__swReloaded = true; location.reload(); }
+    });
     navigator.serviceWorker.register('sw.js').catch(e => console.warn('SW', e));
   }
 }
