@@ -4,7 +4,7 @@
    資料只存在這支手機（localStorage），可匯出備份
    ========================================================= */
 const KEY = 'babyLedger.v1';
-const VERSION = '1.3.0';
+const VERSION = '1.4.0';
 
 /* ---------------- 小工具 ---------------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -203,7 +203,7 @@ function monthStats(ym) {
   const budget = budgetFor(ym);
   const budgetTotal = Object.entries(budget).filter(([k]) => S.cats.expense.some(c => c.id === k)).reduce((a, [, v]) => a + (+v || 0), 0);
   const plannedExp = fixedExp + budgetTotal;
-  const plannedInc = fixedInc; // 預計只看計畫，不混進實際記帳
+  const plannedInc = income; // 預計另外算帳：本月收入（照實際記到的收入）− 預計支出（自己加的項目＋固定支出）＝ 預計結餘
   const varExp = sum(exp.filter(r => !r.fixedId));
   return { ym, recs, exp, inc, expense, income, balance: income - expense, fxE, fxI, fixedExp, fixedInc, budget, budgetTotal, plannedExp, plannedInc, plannedBal: plannedInc - plannedExp, varExp };
 }
@@ -217,28 +217,20 @@ function byCat(list, type) {
 function daysLeftInMonth(ym) { return ym === curYm() ? daysBetween(todayStr(), pEnd(ym)) + 1 : 0; }
 function daysElapsed(ym) { const c = curYm(); return ym === c ? daysBetween(pStart(ym), todayStr()) + 1 : (ym < c ? pDays(ym) : 0); }
 
-/* ---------------- 吉祥物：寶貝豬（2D 像素風，32×32 點陣） ---------------- */
+/* ---------------- 吉祥物：使用者自己的 2D 像素角色（貓耳＋紅緞帶金鈴鐺，58×76 點陣） ---------------- */
 // 每個部位是 [x, y, '一列一列的點陣（/ 分隔）']，一個字母一種顏色，. 是透明
-const PXC = {k:'#2E1A26',p:'#FFB7CC',l:'#FFE0EA',d:'#F29BB7',S:'#E2789C',s:'#FFA3C0',n:'#A9446B',c:'#FF7FA6',w:'#FFFFFF',y:'#FFE15A',Y:'#F5B83D',b:'#5BBDFF',B:'#3A93DB',r:'#F0405F',R:'#B52446',g:'#FFCE3A',G:'#C8861E',h:'#FFF7C9',f:'#B85A7E',m:'#E8486F',t:'#7FD3FF',o:'#FFD23F',z:'#E3A9BE',u:'#9C7BFF',q:'#FF6F9C'};
+const PXC = {a:'#FAF5F4',b:'#241F24',c:'#190F0F',d:'#F8BFA1',e:'#4E5B5C',f:'#373C45',g:'#606C72',h:'#F0A68B',i:'#E9997E',j:'#FFFFFF',k:'#EF7D8A',l:'#F0EBEA',m:'#262632',n:'#D81E26',o:'#DC886B',p:'#F0C9CA',q:'#8A1F25',r:'#DF5A60',s:'#414950',t:'#EBBFC1',u:'#D98A3A',v:'#F7D1B9',w:'#B56950',x:'#F5DCD2',y:'#E3A04A',z:'#F0B455',A:'#EB6C7A',B:'#FFEFA6',C:'#B85B2A',D:'#AF786F',E:'#8F4C3B',F:'#CF795D',G:'#F5CB6E',M:'#9E4A44',R:'#E8505F',T:'#7FD3FF',W:'#FFFFFF',O:'#FFD23F',Q:'#FF6F9C',U:'#9C7BFF',1:'#4DB2FF',2:'#A2DAFF',3:'#2A84D6'};
 const PXP = {
-  earL: [3,1,'.kk.../kplk../kpSpk./kpSSpk/kpSp../.kp...'],
-  earR: [23,1,'...kk./..klpk/.kpSpk/kpSSpk/..pSpk/...pk.'],
-  head: [4,4,'.....kkkkkkkkkkkkkk...../...kkllppSSSSSSppppkk.../..klllpppppppppppppppk../.kllppppppppppppppppppk./klppppppppppppppppppppdk/kpppppppppppppppppppppdk/kppppppppSSSSSSpppppppdk/kpppppppSsnssnsSppppppdk/kpcccpppSsnssnsSpppcccdk/kppppppppSSSSSSpppppppdk/kpppppppppppppppppppppdk/kpppppppppppppppppppppdk/.kdppppppppppppppppppdk./..kkddddddddddddddddkk../....kkkkkkkkkkkkkkkk....'],
-  body: [9,18,'kkkkkkkkkkkkkk/kbbrrbbbbrrbbk/kwrRrrRRrrRrwk/kbbrrbghbrrbbk/kwwwwGggGwwwwk/kbbbbbGGbbbbbk/kYYYYYYYYYYYYk/kyyyyyyyyyyyyk/kyyyyykkyyyyyk/kk...kkkk...kk'],
-  legL: [10,24,'kpppk/kpppk/kpppk/kpppk/kfffk/.kkk.'],
-  legR: [17,24,'kpppk/kpppk/kpppk/kpppk/kfffk/.kkk.'],
-  shadow: [9,30,'.zzzzzzzzzzzz.'],
-  armLd: [6,19,'..kk./.kbbk/kwwk./kbbk./kppk./.kk..'],
-  armRd: [21,19,'.kk../kbbk./.kwwk/.kbbk/.kppk/..kk.'],
-  armLu: [0,12,'.kk......./kppk....../kppk....../.kbbk...../..kwwk..../...kbbk.../....kwwk../.....kbbk./......kkk.'],
-  armRu: [22,12,'.......kk./......kppk/......kppk/.....kbbk./....kwwk../...kbbk.../..kwwk..../.kbbk...../.kkk......'],
-  armRu2: [23,12,'.......kk./......kppk/......kppk/.....kbbk./....kwwk../...kbbk.../..kwwk..../.kbbk...../.kkk......']
+  head: [5,6,'...................cccccccc.................../...............cccceeeeegeecccc.............../.............ccffeeeeeeefeefeeecccc.........../............cffeeeeeeefffffefffeeefc........../.cccc......ceeeeeeeeeeeeeeefeeeeeefec....cccc./cllllcccc.ceeeeffeeeeeeefffeffeeeeeeec.ccllllc/clkklllaacceeeefeeeeffeffeeeefffeeeecccaaaAklc/clpkkkkaaalccffgeeeffeeeeeeeeeffefccaaaaakAklc/clpkkkkkaaallcfgggefeeeeeeeeeeeeeclaaaaakkkklc/.cxpkkkkkalllccgggeeeeeeeeeeeeeecllaalakkkkplc/.cppkkkrrklllcgggeeggeeeeeeeeeeecaalaakkkkktc./.cppkkkrkrllssggeeggeeeeeegeeggegclalArrkkppc./..cppkkrrllegggggeggeeeegggeggggfecallrrkkplc./..ctpAkrrlsgggegfggggggggggeggggfeecalrkkkpc../...cpprrlgeeegeffgggggggggeeggggfeeecltrkxpc../...cppttfeeeeeefeeeegeegggeefeggfeeeectrppc.../....ceteeeeeeeffeeeeeeeeeeeefeggcfeeeecppDc.../....ceeeeeeeeefeeeeeeefeeeeffeecFfeeeefslc..../...cfeeeeefeeefeeefeeffeeeecfefcibemeessmc..../..cscsseeffeefeeeefeeffeeefcfecdhbemeemfmc..../....cffefffeffeeffeeffeeefchfcdddcscsemmmc..../....cfmfffeffeefffefffeefchccdddhfcisemmmc..../....cfmffffeeefffffffcffchhhddddddhhcfbmmc..../.....cffmfeeefffffmmchcchdddddddddddhcmmc...../......cfmmfffccccchhhhhhddddccccccddhcmc....../.....chcmmhbbfffffmbddddddbmmffffmbddcchc...../.....chxcmhhiiihhhhhdddddiiiihhhhhdddcxhc...../.....cvicmdhcccccchiidddhoiiccccccdddcixc...../.....cxicmddctlmmbchihddhiicfffttcdddcivc...../.....cdhicdddixmmmxcddddddclffftiddddcixc...../.....cddicddddiiiiddddddddddiiiidddddcddc...../......cdicddddddddddddddddddddddddddocdc....../......cddcddddddddddddvvddddddddddddcddc....../.......cddcdddddddddddvvdddddddddddicdc......./........cccdddddddddddvvdddddddddddicc......../..........ciddddddddddvvdddddddddddic........./..........ciddddddddoohioodddddddddhc........./...........cdddddddddiihhddddddddddc........../...........chdddddddddddddddddddddhc........../............cdddddddddddddddddddddc.........../............chddddEwwwwwwwwwdddddhc.........../.............cdddddddddddddddddddc............/..............cddddddiihidddddddc............./..............ccdddddddddddddddcc............./..............chcdddddddddddddcoc............./..............chhccdddddddddccioc............./..............chhhhcchiiiiccooooc............./..............oihhhhh.....oooooio............./..............oidddhhiooooooiiiio............./...............iddddhiiioooiiiii............../................ddddhhhiiiiiiii.............../.................dddhhiiiiiiii................/....................hhiiiiii................../......................iii.....................'],
+  body: [0,53,'.................ccc......ccccc......ccc................../................c22cc...............cc22c................./..............cc21ccqc.............cqcc12cc.............../............cc2c11ccqqccc........ccqqcc11c2cc............./.........ccc221c112ccqqcccc...cccqqqcc211c122ccc........../......ccc2221112c112cccqnnncccnnncccc211c2111222ccc......./....cc2221111111c1112cqccccncqcccnncc111c1111111222ccc..../..cc2211111111112311cnc22ccqcqcccccnc11321111111111222cc../.c2211111111111112cccqccccqccccc22cnc1321111111111111122c./c21111111111111111222cnnnncnqccccccqcc2111111111111111112c/1111111111111111111111cccccqqcccccncc111111111111111111111/11111111111111111111111ccccccccccccc1111111111111111111111/11111111111111111111111cccccccccccc11111111111111111111111/33331111111111111111111ccccccccccc111111111111111111113333/333331111111111111111111cccccqccc1111111111111111111133333/3333311111111111111111111cqccnc111111111111111111111133333/3333311111111111111111111cnccnc111111111111111111111133333/33ccc11111111111111111111nc11cnc111111111111111111111ccc33/333cc1111111111111111111cnc11cnc111111111111111111111cc333/333cc3333333333333333333cnc33cnc333333333333333333333cc333/333cc3333333333333333333cnc333cc333333333333333333333cc333/333cc333333333333333333333333333333333333333333333333cc333/333cc333333333333333333333333333333333333333333333333cc333'],
+  bell: [22,60,'.............../........cc...../....c..cyuc..../...cu..zzBuc.../..czBzcGBuuuc../.cuBzyycyycuc../.cyycyucCCCc.../..cCcuc.ccc..../...c.c.........'],
+  armL: [0,36,'..cccc........../.cddddc........./cddddddc......../cddddddc......../cdddhhdc......../.cddhhc........./.c2222c........./.c11111c......../..c11111c......./..c11111c......./...c11111c....../...c11113c....../....c11113c...../....c11113c...../.....c11113c..../.....c11113c..../......c11113c.../......c11113c.../.......c11113c../.......c11113c../........c11113c./........c111113c/........c1111113'],
+  armR: [42,36,'..........cccc../.........cddddc./........cddddddc/........cddddddc/........cdhhdddc/.........chhddc./.........c2222c./........c11111c./.......c11111c../.......c11111c../......c11111c.../......c31111c.../.....c31111c..../.....c31111c..../....c31111c...../....c31111c...../...c31111c....../...c31111c....../..c31111c......./..c31111c......./.c31111c......../c311111c......../3111111c........'],
+  armR2: [41,37,'..........cccc../.........cddddc./........cddddddc/........cddddddc/........cdhhdddc/.........chhddc./.........c2222c./........c11111c./.......c11111c../.......c11111c../......c11111c.../......c31111c.../.....c31111c..../.....c31111c..../....c31111c...../....c31111c...../...c31111c....../...c31111c....../..c31111c......./..c31111c......./.c31111c......../c311111c......../3111111c........']
 };
-const PXE = {ok:[[9,8,'kw/kk/kk'],[21,8,'kw/kk/kk']],blink:[[9,9,'kk'],[21,9,'kk']],happy:[[8,8,'.kk./k..k'],[20,8,'.kk./k..k']],wow:[[8,7,'.kk./kwkk/kkkk/kkwk/.kk.'],[20,7,'.kk./kwkk/kkkk/kkwk/.kk.']],worried:[[9,9,'kw/kk'],[21,9,'kw/kk']],cry:[[8,8,'kk./..k/kk.'],[21,8,'.kk/k../.kk']],hello:[[9,8,'kw/kk/kk'],[20,8,'.kk./k..k']]};
-const PXB = {default:[[9,9,'kk'],[21,9,'kk']],wow:[[8,9,'kkkk'],[20,9,'kkkk']],worried:[[9,10,'kk'],[21,10,'kk']]};
-const PXW = {worried:[[8,6,'..k/kk.'],[21,6,'k../.kk']]};
-const PXM = {ok:[[14,15,'k..k/.kk.']],happy:[[14,15,'kmmk/.kk.']],wow:[[14,15,'.kk./kmmk/.kk.']],worried:[[14,15,'.kk./k..k']],cry:[[14,15,'kkkk/kmmk/.kk.']],hello:[[14,15,'kmmk/.kk.']]};
-const PXX = {tear:[[8,11,'t/t'],[23,11,'t/t']],sweat:[[23,5,'.t/tt/tw']],stars:[[-3,8,'.o./owo/.o.'],[32,2,'.o./owo/.o.'],[31,17,'o']],heart:[[29,3,'qq.qq/qqqqq/.qqq./..q..']],note:[[30,8,'.uu./.u.u/.u../uu../uu..'],[-3,4,'.uu./.u.u/.u../uu../uu..']]};
+const PXE = {ok:[],blink:[[17,33,'ddddddd/ddddddd/ddddddd'],[32,33,'ddddddd/ddddddd/ddddddd'],[17,34,'ccccccc'],[32,34,'ccccccc']],happy:[[17,33,'ddddddd/ddddddd/ddddddd'],[32,33,'ddddddd/ddddddd/ddddddd'],[17,33,'..ccc../.c...c./c.....c'],[32,33,'..ccc../.c...c./c.....c']],wow:[[17,32,'ddddddd/ddddddd/ddddddd/ddddddd/ddddddd'],[32,32,'ddddddd/ddddddd/ddddddd/ddddddd/ddddddd'],[17,32,'..ccc../.cmmmc./cmWmmmc/cmmmWmc/.cmmmc.'],[32,32,'..ccc../.cmmmc./cmWmmmc/cmmmWmc/.cmmmc.']],worried:[[16,30,'ddddddddd/ddddddddd'],[31,30,'ddddddddd/ddddddddd'],[16,29,'.......cc/...cccc../ccc......'],[31,29,'cc......./..cccc.../......ccc']],cry:[[17,33,'ddddddd/ddddddd/ddddddd'],[32,33,'ddddddd/ddddddd/ddddddd'],[17,33,'cc...../..ccc../cc.....'],[32,33,'.....cc/..ccc../.....cc']],hello:[[32,33,'ddddddd/ddddddd/ddddddd'],[32,33,'..ccc../.c...c./c.....c']]};
+const PXM = {ok:[],happy:[[21,45,'ddddddddddddddd/ddddddddddddddd/ddddddddddddddd/ddddddddddddddd'],[22,45,'M..........M/.MMMMMMMMMM./..MMMMMMMM..']],hello:[[21,45,'ddddddddddddddd/ddddddddddddddd/ddddddddddddddd/ddddddddddddddd'],[22,45,'MMMMMMMMMMMM/MjjjjjjjjjjM/.MRRRRRRRRM./..MMMMMMMM..']],wow:[[21,45,'ddddddddddddddd/ddddddddddddddd/ddddddddddddddd/ddddddddddddddd'],[26,45,'.MM./MRRM/MRRM/.MM.']],worried:[[21,45,'ddddddddddddddd/ddddddddddddddd/ddddddddddddddd/ddddddddddddddd'],[23,46,'..MMMMMM../.M......M.']],cry:[[21,45,'ddddddddddddddd/ddddddddddddddd/ddddddddddddddd/ddddddddddddddd'],[23,45,'..MMMMMM../.MRRRRRRM./MRRRRRRRRM/MMMMMMMMMM']],dance:[[21,45,'ddddddddddddddd/ddddddddddddddd/ddddddddddddddd/ddddddddddddddd'],[22,45,'MMMMMMMMMMMM/MjjjjjjjjjjM/.MRRRRRRRRM./..MMMMMMMM..']]};
+const PXX = {tear:[[18,36,'T./TT/TT/.T'],[37,36,'.T/TT/TT/T.']],sweat:[[47,24,'..c../.cTc./cTTWc/cTTTc/.ccc.']],stars:[[1,26,'..O../..O../OOWOO/..O../..O..'],[50,6,'..O../..O../OOWOO/..O../..O..'],[51,38,'.O./OWO/.O.']],heart:[[48,24,'.QQ.QQ./QQQQQQQ/QQQQQQQ/.QQQQQ./..QQQ../...Q...']],note:[[48,28,'...UUU/...UUU/...U../...U../.UUU../UUUU../.UU...'],[2,18,'...UUU/...UUU/...U../...U../.UUU../UUUU../.UU...']]};
 const pxCache = {};
 function pxG(list, cls, attrs = '') {
   const key = JSON.stringify(list);
@@ -253,7 +245,7 @@ function pxG(list, cls, attrs = '') {
         i += n;
       }
     });
-    inner = pxCache[key] = Object.entries(d).map(([c, path]) => `<path fill="${PXC[c]}"${c === 'z' ? ' opacity=".6"' : ''} d="${path}"/>`).join('');
+    inner = pxCache[key] = Object.entries(d).map(([c, path]) => `<path fill="${PXC[c]}"${c === 'Z' ? ' opacity=".6"' : ''} d="${path}"/>`).join('');
   }
   return `<g${cls ? ` class="${cls}"` : ''}${attrs}>${inner}</g>`;
 }
@@ -261,11 +253,11 @@ function pig(mood = 'happy', size = 80) {
   const m = PXE[mood] && mood !== 'blink' ? mood : 'happy';
   const H = ' opacity="0"', up = { hello: [0, 1], happy: [1, 1], wow: [1, 1] }[m] || [0, 0];
   const fx = { cry: pxG(PXX.tear, 'px-tear'), worried: pxG(PXX.sweat, 'px-sweat'), wow: pxG(PXX.stars, 'px-stars'), happy: pxG(PXX.heart, 'px-heart') }[m] || '';
-  // 靜態時（報告圖片、減少動態）就是第一格的樣子；CSS 動畫一格一格換手、換腳、眨眼、跳舞
-  return `<svg class="mascot px m-${m}" width="${size}" height="${Math.round(size * 31 / 32)}" viewBox="0 0 32 31" shape-rendering="crispEdges" aria-hidden="true">${pxG([PXP.shadow], 'px-shadow')}<g class="px-all">${pxG([PXP.legL], 'px-leg l')}${pxG([PXP.legR], 'px-leg r')}<g class="px-up">${pxG([PXP.earL, PXP.earR, PXP.head, PXP.body])}${pxG(PXE[m], 'px-eyes')}${pxG(PXB[m] || PXB.default, 'px-blink', H)}${pxG([...(PXW[m] || []), ...PXM[m]], 'px-mouth')}${pxG([...PXE.happy, ...PXM.happy], 'px-dface', H)}${pxG([PXP.armLd], 'px-arm l d', up[0] ? H : '')}${pxG([PXP.armLu], 'px-arm l u', up[0] ? '' : H)}${pxG([PXP.armRd], 'px-arm r d', up[1] ? H : '')}${pxG([PXP.armRu], 'px-arm r u', up[1] ? '' : H)}${m === 'hello' ? pxG([PXP.armRu2], 'px-arm r u2', H) : ''}${m === 'cry' || m === 'worried' ? fx : ''}</g>${m === 'wow' || m === 'happy' ? fx : ''}${pxG(PXX.note, 'px-note', H)}</g></svg>`;
+  // 靜態時（報告圖片、減少動態）就是第一格的樣子；CSS 動畫一格一格換表情、舉手、晃頭、跳舞
+  return `<svg class="mascot px m-${m}" width="${size}" height="${Math.round(size * 66 / 58)}" viewBox="0 4 58 66" shape-rendering="crispEdges" aria-hidden="true"><g class="px-all"><g class="px-up">${pxG([PXP.head])}${pxG(PXE[m], 'px-eyes')}${pxG(PXE.blink, 'px-blink', H)}${pxG(PXM[m], 'px-mouth')}${pxG([...PXE.happy, ...PXM.dance], 'px-dface', H)}${m === 'cry' || m === 'worried' ? fx : ''}</g>${pxG([PXP.body])}${pxG([PXP.bell], 'px-bell')}${pxG([PXP.armL], 'px-arm l u', up[0] ? '' : H)}${pxG([PXP.armR], 'px-arm r u', up[1] ? '' : H)}${m === 'hello' ? pxG([PXP.armR2], 'px-arm r u2', H) : ''}${m === 'wow' || m === 'happy' ? fx : ''}${pxG(PXX.note, 'px-note', H)}</g></svg>`;
 }
 const MSGS = {
-  hello: ['嗨～我是寶貝豬 🐷 一起來記帳吧！', '按下面的 ＋ 記第一筆吧～'],
+  hello: ['嗨～一起來記帳吧！🐱', '按下面的 ＋ 記第一筆吧～'],
   happy: ['今天也是存錢小天才 ✨', '錢錢乖乖待在撲滿裡～', '照這樣下去月底可以吃大餐！', '好棒棒，花得很聰明 💕'],
   ok: ['花得剛剛好，繼續保持 💪', '要記得留點錢給月底的自己唷', '不錯不錯，穩穩的～'],
   worried: ['預算快用完了…省一點點好嗎 🥺', '錢包開始緊張了！', '這幾天先少喝一杯飲料？'],
@@ -279,7 +271,7 @@ function moodOf(st) {
   return p < .6 ? 'happy' : p < .85 ? 'ok' : p <= 1 ? 'worried' : 'cry';
 }
 function pickMsg(mood) { const a = MSGS[mood] || MSGS.happy; return a[new Date().getDate() % a.length]; }
-const TAP_MSGS = ['看我跳舞～💃', '嘿嘿，被你摸到了 🐷', '噗噗噗～一起跳舞！', '我會幫你顧好錢錢的！', '今天也要乖乖記帳喔', '欸！你很記帳ㄟ！'];
+const TAP_MSGS = ['看我跳舞～💃', '嘿嘿，被你摸到了 🐱', '叮叮噹～一起跳舞！🔔', '我會幫你顧好錢錢的！', '今天也要乖乖記帳喔', '欸！你很記帳ㄟ！'];
 let tapN = 0;
 function pigTap(el) {
   const m = $('.mascot', el); if (!m) return;
@@ -391,7 +383,7 @@ function reminderTick() {
   if (S.meta.lastCheck !== t) { dailyCheck(); render(); }
   if (S.settings.dailyRemind && hm >= S.settings.remindTime && S.meta.lastNudge !== t && !S.records.some(r => r.date === t)) {
     S.meta.lastNudge = t;
-    pushNotice('✏️', '今天記帳了嗎？', '花了什麼都記下來，寶貝豬幫你顧荷包 🐷', true, `daily:${t}`, 'add');
+    pushNotice('✏️', '今天記帳了嗎？', '花了什麼都記下來，我幫你顧荷包 🐱', true, `daily:${t}`, 'add');
     if (ui.tab === 'home') render();
   }
 }
@@ -431,7 +423,7 @@ function billEvent(f) {
 }
 function calendarEvents(kind, id) {
   const cym = curYm();
-  if (kind === 'daily') return [{ uid: 'daily-reminder', date: todayStr(), time: S.settings.remindTime, rrule: 'FREQ=DAILY', title: '🐷 欸！記帳時間到囉！', desc: '今天花了什麼呢？打開「欸！你很記帳ㄟ！」記一下吧～', alarms: ['PT0S'] }];
+  if (kind === 'daily') return [{ uid: 'daily-reminder', date: todayStr(), time: S.settings.remindTime, rrule: 'FREQ=DAILY', title: '🐱 欸！記帳時間到囉！', desc: '今天花了什麼呢？打開「欸！你很記帳ㄟ！」記一下吧～', alarms: ['PT0S'] }];
   if (kind === 'report') return [{ uid: 'month-report', date: pEnd(cym), time: '20:00', rrule: `FREQ=MONTHLY;BYMONTHDAY=${MSD === 1 ? -1 : MSD - 1}`, title: '🎉 這個月結算時間！', desc: '這個月存了多少錢呢？打開「欸！你很記帳ㄟ！」看看成績單吧！', alarms: ['PT0S'] }];
   if (kind === 'bill') { const f = S.fixed.find(x => x.id === id); return f ? [billEvent(f)] : []; }
   if (kind === 'bills') return S.fixed.filter(f => f.type === 'expense' && f.active).map(billEvent);
@@ -499,7 +491,7 @@ function addSwipeClose(ov) {
   sh.addEventListener('touchend', () => { if (y0 === null) return; sh.style.transform = ''; if (dy > 90) closeLayer(ov); y0 = null; });
 }
 function confirmBox(title, text, okText, onOk, danger) {
-  const ov = openModal(`<div style="font-size:44px">${danger ? '🥺' : '🐷'}</div><h3 class="sticker">${wob(title)}</h3><p>${text}</p>
+  const ov = openModal(`<div style="font-size:44px">${danger ? '🥺' : '🐱'}</div><h3 class="sticker">${wob(title)}</h3><p>${text}</p>
     <div class="btn-row"><button class="btn ghost" data-act="close">取消</button><button class="btn ${danger ? 'danger' : ''}" id="cb-ok">${okText}</button></div>`);
   $('#cb-ok', ov).addEventListener('click', () => { closeLayer(ov); onOk(); });
 }
@@ -543,10 +535,10 @@ function renderHome() {
   const allInc = sum(S.records.filter(r => r.type === 'income')), allExp = sum(S.records.filter(r => r.type === 'expense'));
   let h = `<div class="hdr"><h1 class="app-name"><span class="sticker">${wob('欸！你很記帳ㄟ！')}</span><span class="heart">💗</span></h1>${bellGear()}</div>${monthSw()}`;
 
-  h += `<div class="hero"><div class="hero-top"><div class="hero-l"><div class="lbl">${isCur ? '本月' : mLabel(ym)}結餘</div><div class="big num">${money(st.balance)}</div></div><div class="hero-r" data-act="pigtap" data-mood="${mood}" role="button" aria-label="摸摸寶貝豬">${pig(mood, 92)}</div></div>
+  h += `<div class="hero"><div class="hero-top"><div class="hero-l"><div class="lbl">${isCur ? '本月' : mLabel(ym)}結餘</div><div class="big num">${money(st.balance)}</div></div><div class="hero-r" data-act="pigtap" data-mood="${mood}" role="button" aria-label="摸摸我">${pig(mood, 84)}</div></div>
     <div class="bubble">${pickMsg(mood)}</div>
     <div class="row"><div class="pill">實際收入<b class="num">${money(st.income)}</b></div><div class="pill">實際支出<b class="num">${money(st.expense)}</b></div></div>
-    ${allInc ? `<div class="savings">🐷 撲滿累計存下 ${money(allInc - allExp)}</div>` : ''}</div>`;
+    ${allInc ? `<div class="savings">💰 累計存下 ${money(allInc - allExp)}</div>` : ''}</div>`;
 
   if (isCur && isIOS() && !isStandalone() && !S.meta.hideInstall)
     h += `<div class="banner pink"><span class="bi">📲</span><span class="grow">把我加到主畫面，用起來就像真的 App，也才能收到通知喔！</span><button data-act="install">教我</button></div>`;
@@ -564,7 +556,8 @@ function renderHome() {
       if (st.budgetTotal > 0 && varLeft > 0) h += `<div class="tip">🍀 照預計，接下來 ${dl} 天每天還能花 <b class="num">${money(varLeft / dl)}</b></div>`;
       else if (st.budgetTotal > 0) h += `<div class="tip over">🥺 這個月的變動花費已超出預計 ${money(-varLeft)}，先省一點點～</div>`;
     }
-    h += `<div class="small muted" style="margin-top:10px">💡 預計只是你的計畫；結餘和花費都只算你實際記的帳。預計結餘 ${money(st.plannedBal)}</div>`;
+    h += `<div class="formula tight" style="margin-top:12px"><div class="fbox">💰 本月收入<b class="num">${money(st.income)}</b></div><span class="op">−</span><div class="fbox">🎯 預計支出<b class="num">${money(st.plannedExp)}</b></div><span class="op">=</span><div class="fbox res">✨ 預計結餘<b class="num">${money(st.plannedBal)}</b></div></div>
+    <div class="small muted" style="margin-top:8px;line-height:1.5">💡 預計另外算帳：本月收入照你實際記的收入，預計支出是你在「🎯 預計」加的項目＋固定支出。</div>`;
   } else {
     h += `<div class="empty">${pig('hello', 64)}還沒設定預計支出喔～<br>設定好每個分類要花多少，我會幫你盯預算！</div><button class="btn block" data-act="tab" data-tab="plan" style="margin-top:8px">去設定預計 🎯</button>`;
   }
@@ -742,10 +735,11 @@ function renderStats() {
 /* ---------------- 預計（原本的計畫） ---------------- */
 function formulaHTML(st) {
   return `<div class="formula">
-    <div class="fbox">💰 預計收入<b class="num">${money(st.plannedInc)}</b></div><span class="op">−</span>
+    <div class="fbox">💰 本月收入<b class="num">${money(st.income)}</b></div><span class="op">−</span>
     <div class="fbox">📌 固定支出<b class="num">${money(st.fixedExp)}</b></div><span class="op">−</span>
-    <div class="fbox">🎯 預計花費<b class="num">${money(st.budgetTotal)}</b></div><span class="op">=</span>
-    <div class="fbox res">🐷 預計結餘<b class="num">${money(st.plannedBal)}</b></div></div>`;
+    <div class="fbox">🎯 各項預計<b class="num">${money(st.budgetTotal)}</b></div><span class="op">=</span>
+    <div class="fbox res">✨ 預計結餘<b class="num">${money(st.plannedBal)}</b></div></div>
+    <div class="small muted center" style="margin-top:8px">本月收入＝這個月實際記到的收入（${st.inc.length} 筆）</div>`;
 }
 /* 預計 vs 實際：即時比對 */
 function pvPace(st) {
@@ -904,7 +898,7 @@ function keyPress(k) {
 function saveEntry() {
   const amt = evalExpr(E.expr);
   const box = $('#e-amtbox');
-  if (amt <= 0) { box.animate([{ transform: 'translateX(0)' }, { transform: 'translateX(-8px)' }, { transform: 'translateX(8px)' }, { transform: 'translateX(0)' }], { duration: 280 }); toast('先輸入金額喔 🐷'); return; }
+  if (amt <= 0) { box.animate([{ transform: 'translateX(0)' }, { transform: 'translateX(-8px)' }, { transform: 'translateX(8px)' }, { transform: 'translateX(0)' }], { duration: 280 }); toast('先輸入金額喔 🐱'); return; }
   E.note = $('#e-note').value.trim();
   const ym = periodOf(E.date);
   const before = monthStats(ym);
@@ -1019,7 +1013,7 @@ function settingsHTML() {
     ${s.monthReport ? `<button class="btn ghost block" data-act="cal-add" data-kind="report" style="margin:0 0 12px">📅 把每月結算加到 iPhone 行事曆</button>` : ''}
   </div>
   <div class="small muted" style="margin:-4px 6px 4px;line-height:1.6">💡 網頁 App 關著的時候沒辦法自己跳通知，所以「準時提醒」是加到 iPhone 內建行事曆，時間到行事曆就會跳通知；打開 App 時的預算、繳費提醒則由 App 直接通知。</div>
-  <button class="btn ghost block" data-act="testnotify" style="margin-top:8px">🐷 試發一則通知</button>
+  <button class="btn ghost block" data-act="testnotify" style="margin-top:8px">🔔 試發一則通知</button>
 
   <div class="sec-t">🎨 字體</div>
   <div class="opt-grid">${FONTS.map(f => `<button class="opt ${s.font === f.id ? 'on' : ''}" data-act="font" data-id="${f.id}"><span class="fp" style="font-family:'${f.family}','Huninn'">你很記帳ㄟ $520</span><span class="fn">${f.name}・${f.desc}</span></button>`).join('')}</div>
@@ -1050,13 +1044,13 @@ async function toggleNotifyPerm() {
   if (S.settings.sysNotify && 'Notification' in window && Notification.permission === 'granted') { S.settings.sysNotify = false; save(); refreshSheet('settings'); return; }
   if (!('Notification' in window)) { openInstall(); toast('要先加到主畫面才能開通知喔'); return; }
   const p = await Notification.requestPermission();
-  if (p === 'granted') { S.settings.sysNotify = true; save(); sysNotify('通知開啟成功 🎉', '寶貝豬會在預算快超支、要繳費的時候提醒你～', 'hello'); toast('🔔 通知開好囉！'); }
+  if (p === 'granted') { S.settings.sysNotify = true; save(); sysNotify('通知開啟成功 🎉', '我會在預算快超支、要繳費的時候提醒你～', 'hello'); toast('🔔 通知開好囉！'); }
   else toast('沒有開啟通知權限 🥺');
   refreshSheet('settings');
 }
 function testNotify() {
   const ok = S.settings.sysNotify && 'Notification' in window && Notification.permission === 'granted';
-  pushNotice('🐷', '這是一則測試通知', '寶貝豬正在幫你顧荷包喔～', true, '', '');
+  pushNotice('🐱', '這是一則測試通知', '我正在幫你顧荷包喔～', true, '', '');
   toast(ok ? '🔔 已送出測試通知' : '🔔 已放進通知中心（App 通知還沒開）');
 }
 
@@ -1189,7 +1183,7 @@ function drawReport(ctx, d, pigImg, collect) {
     const g = ctx.createLinearGradient(M, 0, M + IW, 300); g.addColorStop(0, PRI); g.addColorStop(1, DEEP);
     R(M, 50, IW, 290, 44, g, true);
     ctx.save(); ctx.globalAlpha = .13; ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(M + IW - 120, 90, 160, 0, 7); ctx.fill(); ctx.restore();
-    if (pigImg) { ctx.imageSmoothingEnabled = false; ctx.drawImage(pigImg, M + IW - 280, 70, 32 * 11 / RK, 31 * 11 / RK); ctx.imageSmoothingEnabled = true; } // 像素豬：每格剛好 11 個實際像素，印出來不糊
+    if (pigImg) { ctx.save(); ctx.beginPath(); ctx.roundRect ? ctx.roundRect(M, 50, IW, 290, 44) : ctx.rect(M, 50, IW, 290); ctx.clip(); ctx.imageSmoothingEnabled = false; ctx.drawImage(pigImg, 890, 55, 58 * 6 / RK, 66 * 6 / RK); ctx.restore(); } // 像素角色：每格剛好 6 個實際像素，印出來不糊
   }
   T('欸！你很記帳ㄟ！', M + 50, 122, { size: 34, color: '#fff', w: 700 });
   T(`${ymLabel(d.ym)}結算`, M + 50, 210, { size: 76, color: '#fff', w: 700 });
@@ -1213,7 +1207,7 @@ function drawReport(ctx, d, pigImg, collect) {
     T(`用了 ${Math.round(p * 100)}%`, M + IW - 40, 628, { size: 28, color: ratioColor(p), align: 'right', w: 700 });
     bar(M + 40, 652, IW - 80, 26, p, ratioColor(p));
     T(diff >= 0 ? `比預計少花 ${money(diff)} 👍` : `比預計多花 ${money(-diff)}`, M + 40, 728, { size: 31, color: diff >= 0 ? GREEN : RED, w: 700 });
-    T(`預計結餘 ${money(st.plannedBal)} → 實際結餘 ${money(st.balance)}`, M + IW - 40, 728, { size: 26, color: MUTED, align: 'right' });
+    T(`收入 ${money(st.income)} − 預計支出 = 預計結餘 ${money(st.plannedBal)}`, M + IW - 40, 728, { size: 26, color: MUTED, align: 'right' });
   } else {
     T('🎯 這個月沒有設定預計支出', M + 40, 640, { size: 31, w: 700 });
     T('到「🎯 預計」填每個分類想花多少，下個月的報告就會有預計 vs 實際比對', M + 40, 700, { size: 25, color: MUTED, max: IW - 80 });
@@ -1268,7 +1262,7 @@ function drawReport(ctx, d, pigImg, collect) {
     T(money(r.amount), rx + rw, y, { size: 25, align: 'right', w: 700, color: RED });
   });
   // 頁尾
-  T('🐷 欸！你很記帳ㄟ！・結餘和花費都以實際記帳為準，預計只是計畫', RW / 2, RH - 42, { size: 22, color: MUTED, align: 'center' });
+  T('🐱 欸！你很記帳ㄟ！・結餘和花費都以實際記帳為準，預計只是計畫', RW / 2, RH - 42, { size: 22, color: MUTED, align: 'center' });
 }
 // 把 JPEG 包成一頁 A4 的 PDF（不用外掛，離線也能做）
 function jpegToPDF(jpeg, w, h, title) {
@@ -1293,7 +1287,7 @@ async function buildReport(ym) {
   const texts = []; drawReport(null, d, null, texts);
   const fam = fontOf(S.settings.font).family, all = [...new Set(texts.join(''))].join('');
   try { await Promise.race([Promise.all([document.fonts.load(`400 28px "${fam}"`, all), document.fonts.load(`700 28px "${fam}"`, all)]), new Promise(r => setTimeout(r, 4000))]); } catch (e) { /* 字型沒載到就用系統字 */ }
-  const pigImg = await svgImage(pig(d.mood, 32 * 11));
+  const pigImg = await svgImage(pig(d.mood, 58 * 6));
   const cv = document.createElement('canvas'); cv.width = Math.round(RW * RK); cv.height = Math.round(RH * RK);
   const ctx = cv.getContext('2d'); ctx.scale(RK, RK);
   drawReport(ctx, d, pigImg);
@@ -1330,7 +1324,7 @@ function exportMonthCSV(ym) {
 function reportExport(kind) {
   const ym = RPYM || ui.month;
   if (kind === 'csv') { exportMonthCSV(ym); return; }
-  if (!RP || RP.ym !== ym) { toast('🐷 報告還在畫，等一下下～'); return; }
+  if (!RP || RP.ym !== ym) { toast('🐱 報告還在畫，等一下下～'); return; }
   if (kind === 'pdf') shareOrDownload(`你很記帳ㄟ-${ymLabel(ym)}結算.pdf`, RP.pdf, 'application/pdf');
   else shareOrDownload(`你很記帳ㄟ-${ymLabel(ym)}結算.png`, RP.png, 'image/png');
 }
@@ -1352,7 +1346,7 @@ function openInstall() {
       <li><span class="n">1</span><span>用 <b>Safari</b> 打開「欸！你很記帳ㄟ！」的網址</span></li>
       <li><span class="n">2</span><span>點下方的 <b>分享按鈕</b>（方框加向上箭頭 ⬆️）</span></li>
       <li><span class="n">3</span><span>往下滑，點 <b>「加入主畫面」</b></span></li>
-      <li><span class="n">4</span><span>之後從主畫面的 🐷 圖示打開，就能全螢幕使用、開啟通知，資料也比較不會被清掉</span></li>
+      <li><span class="n">4</span><span>之後從主畫面的圖示打開，就能全螢幕使用、開啟通知，資料也比較不會被清掉</span></li>
     </ul>
     <div class="btn-row"><button class="btn ghost" data-act="hideinstall">不要再提醒</button><button class="btn" data-act="close">好的</button></div>`);
 }
