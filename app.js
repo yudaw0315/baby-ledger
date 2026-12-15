@@ -4,7 +4,7 @@
    資料只存在這支手機（localStorage），可匯出備份
    ========================================================= */
 const KEY = 'babyLedger.v1';
-const VERSION = '1.6.1';
+const VERSION = '1.7.0';
 
 /* ---------------- 小工具 ---------------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -113,6 +113,7 @@ function defaultState() {
     v: 1,
     cats: JSON.parse(JSON.stringify(DEFAULT_CATS)),
     records: [],
+    transfers: [], // 現金 ↔ LINE錢包 的匯款（不算收入也不算支出）
     fixed: [],
     budgets: {},
     notices: [],
@@ -125,7 +126,7 @@ function defaultState() {
       monthReport: true,
       dance: 'mix', // 點小人物跳哪支舞（mix＝輪流）
     },
-    meta: { created: todayStr(), lastCheck: '', lastReport: ymAdd(curYm(), -1), onboarded: false, lastCat: { expense: 'food', income: 'salary' }, hideInstall: false, lastNudge: '', catsV: 2 },
+    meta: { created: todayStr(), lastCheck: '', lastReport: ymAdd(curYm(), -1), onboarded: false, lastCat: { expense: 'food', income: 'salary' }, lastAcct: { expense: 'cash', income: 'cash' }, hideInstall: false, lastNudge: '', catsV: 2 },
   };
 }
 function migrate(s) {
@@ -136,6 +137,7 @@ function migrate(s) {
   const catsV = (s.meta && s.meta.catsV) || 1;
   s.meta = { ...d.meta, ...(s.meta || {}) };
   s.meta.lastCat = { ...d.meta.lastCat, ...(s.meta.lastCat || {}) };
+  s.meta.lastAcct = { ...d.meta.lastAcct, ...(s.meta.lastAcct || {}) };
   s.cats = s.cats && s.cats.expense && s.cats.income ? s.cats : d.cats;
   if (catsV < 2) { // v1.3 新增的預設分類（貸款、孝親費、寵物、訂閱），放在「其他」前面；刪掉的就不會再跑回來
     const ex = s.cats.expense;
@@ -147,7 +149,7 @@ function migrate(s) {
     }
     s.meta.catsV = 2;
   }
-  for (const k of ['records', 'fixed', 'notices']) if (!Array.isArray(s[k])) s[k] = [];
+  for (const k of ['records', 'transfers', 'fixed', 'notices']) if (!Array.isArray(s[k])) s[k] = [];
   if (!s.budgets || typeof s.budgets !== 'object') s.budgets = {};
   return s;
 }
@@ -214,6 +216,18 @@ function byCat(list, type) {
   const m = {};
   for (const r of list) m[r.catId] = (m[r.catId] || 0) + r.amount;
   return Object.entries(m).map(([id, v]) => ({ c: cat(type, id), v })).sort((a, b) => b.v - a.v);
+}
+/* ---------------- 錢包（現金／LINE錢包） ---------------- */
+const WALLETS = { cash: { name: '現金', emoji: '💵' }, line: { name: 'LINE錢包', emoji: '💚' } };
+const otherW = w => w === 'cash' ? 'line' : 'cash';
+const acctOf = r => r.acct === 'line' ? 'line' : 'cash'; // 以前沒選付款方式的紀錄都算現金
+const trsOf = ym => { const a = pStart(ym), b = pEnd(ym); return S.transfers.filter(t => t.date >= a && t.date <= b); };
+// 錢包餘額是一直累計的，不會每個月歸零：收入＋匯進來−匯出去−付款。兩個錢包加起來＝累計存下
+function walletStats(w, skipId) {
+  const rs = S.records.filter(r => r.id !== skipId && acctOf(r) === w), ts = S.transfers.filter(t => t.id !== skipId);
+  const inc = sum(rs.filter(r => r.type === 'income')), exp = sum(rs.filter(r => r.type === 'expense'));
+  const tin = sum(ts.filter(t => t.from !== w)), tout = sum(ts.filter(t => t.from === w));
+  return { inc, exp, tin, tout, bal: inc + tin - tout - exp };
 }
 function daysLeftInMonth(ym) { return ym === curYm() ? daysBetween(todayStr(), pEnd(ym)) + 1 : 0; }
 function daysElapsed(ym) { const c = curYm(); return ym === c ? daysBetween(pStart(ym), todayStr()) + 1 : (ym < c ? pDays(ym) : 0); }
@@ -391,7 +405,7 @@ function fixedStatus(f, ym) {
   return { st: left <= S.settings.leadDays ? 'soon' : 'upcoming', due, left };
 }
 function addRecordRaw(o) {
-  const r = { id: uid(), type: o.type, amount: Math.round(o.amount), catId: o.catId, date: o.date, note: o.note || '', createdAt: Date.now() };
+  const r = { id: uid(), type: o.type, amount: Math.round(o.amount), catId: o.catId, date: o.date, note: o.note || '', acct: o.acct === 'line' ? 'line' : 'cash', createdAt: Date.now() };
   if (o.fixedId) r.fixedId = o.fixedId;
   S.records.push(r);
   return r;
@@ -611,8 +625,15 @@ function monthSw() {
 function recRow(r, showDate) {
   const c = cat(r.type, r.catId), e = r.type === 'expense';
   const sub = [showDate ? dayShort(r.date) : '', esc(r.note)].filter(Boolean).join('・');
-  return `<div class="rec" data-act="rec" data-id="${r.id}">${ico(c)}<div class="mid"><div class="nm">${esc(c.name)}${r.fixedId ? '<span class="tag">固定</span>' : ''}</div>${sub ? `<div class="nt">${sub}</div>` : ''}</div><div class="amt num ${e ? 'neg' : 'pos'}">${e ? '-' : '+'}$${fmt(r.amount)}</div></div>`;
+  return `<div class="rec" data-act="rec" data-id="${r.id}">${ico(c)}<div class="mid"><div class="nm">${esc(c.name)}${r.fixedId ? '<span class="tag">固定</span>' : ''}${acctOf(r) === 'line' ? '<span class="tag g">LINE</span>' : ''}</div>${sub ? `<div class="nt">${sub}</div>` : ''}</div><div class="amt num ${e ? 'neg' : 'pos'}">${e ? '-' : '+'}$${fmt(r.amount)}</div></div>`;
 }
+// 匯款列：w 有給的話，從那個錢包的角度顯示 ＋／−
+function trRow(t, showDate, w) {
+  const a = WALLETS[t.from], b = WALLETS[otherW(t.from)], sign = !w ? '' : t.from === w ? '-' : '+';
+  const sub = [showDate ? dayShort(t.date) : '', esc(t.note)].filter(Boolean).join('・');
+  return `<div class="rec" data-act="tredit" data-id="${t.id}"><span class="cat-ico" style="background:var(--green-soft)">🔁</span><div class="mid"><div class="nm">${a.name} → ${b.name}</div>${sub ? `<div class="nt">${sub}</div>` : ''}</div><div class="amt num ${sign === '-' ? 'neg' : sign ? 'pos' : 'tr'}">${sign}$${fmt(t.amount)}</div></div>`;
+}
+const anyRow = (x, showDate, w) => x.type === 'transfer' ? trRow(x, showDate, w) : recRow(x, showDate);
 const sortRecs = list => list.slice().sort((a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt);
 function progCls(p) { return p > 1 ? 'over' : p >= S.settings.alertPct / 100 ? 'warn' : 'ok'; }
 function header(title, extra = '') { return `<div class="hdr"><h1><span class="sticker">${wob(title)}</span></h1>${extra}</div>`; }
@@ -635,6 +656,8 @@ function renderHome() {
   if (isCur && !S.records.some(r => r.date === t) && S.records.length && new Date().getHours() >= +S.settings.remindTime.slice(0, 2))
     h += `<div class="banner"><span class="bi">✏️</span><span class="grow">今天還沒記帳喔～花了什麼呢？</span><button data-act="add">記一筆</button></div>`;
 
+  if (isCur) h += walletCardHTML();
+
   // 預計 vs 實際
   h += `<div class="card"><div class="card-t">🎯 <span class="grow thick">預計 vs 實際支出</span><button class="more" data-act="tab" data-tab="plan">看預計</button></div>`;
   if (st.plannedExp > 0) {
@@ -655,15 +678,15 @@ function renderHome() {
 
   // 今日 / 最近
   if (isCur) {
-    const tr = sortRecs(S.records.filter(r => r.date === t));
+    const tr = sortRecs([...S.records, ...S.transfers].filter(r => r.date === t));
     const te = sum(tr.filter(r => r.type === 'expense'));
     h += `<div class="card"><div class="card-t">☀️ <span class="grow thick">今天 ${dayShort(t)}（${WD[new Date().getDay()]}）</span><span class="small muted">花了 <b class="neg num">${money(te)}</b></span></div>`;
-    h += tr.length ? tr.map(r => recRow(r)).join('') : `<div class="empty">今天還沒有紀錄～<br>按下面的 <b style="color:var(--pri-deep)">＋</b> 記第一筆吧！</div>`;
+    h += tr.length ? tr.map(r => anyRow(r)).join('') : `<div class="empty">今天還沒有紀錄～<br>按下面的 <b style="color:var(--pri-deep)">＋</b> 記第一筆吧！</div>`;
     h += `</div>`;
   } else {
-    const rr = sortRecs(st.recs).slice(0, 6);
+    const rr = sortRecs([...st.recs, ...trsOf(ym)]).slice(0, 6);
     h += `<div class="card"><div class="card-t">🧾 <span class="grow thick">${mLabel(ym)}最近紀錄</span><button class="more" data-act="tab" data-tab="cal">看全部</button></div>`;
-    h += rr.length ? rr.map(r => recRow(r, true)).join('') : `<div class="empty">這個月沒有紀錄喔</div>`;
+    h += rr.length ? rr.map(r => anyRow(r, true)).join('') : `<div class="empty">這個月沒有紀錄喔</div>`;
     h += `</div>`;
   }
 
@@ -682,6 +705,25 @@ function renderHome() {
     h += `</div>`;
   }
   return h;
+}
+function walletCardHTML() {
+  const box = w => `<button class="wallet ${w}" data-act="wallet" data-w="${w}"><span>${WALLETS[w].emoji} ${WALLETS[w].name}</span><b class="num ${walletStats(w).bal < 0 ? 'neg' : ''}">${money(walletStats(w).bal)}</b><small>看怎麼算 ›</small></button>`;
+  return `<div class="card"><div class="card-t">👛 <span class="grow thick">我的錢包</span><span class="small muted">現在剩多少</span></div>
+    <div class="wallets">${box('cash')}${box('line')}</div>
+    <button class="add-line" data-act="trnew">🔁 把現金匯到 LINE錢包</button></div>`;
+}
+// 點錢包：這個餘額是怎麼算出來的＋最近進出
+let WV = 'cash';
+function walletHTML() {
+  const w = WV, o = WALLETS[otherW(w)], x = walletStats(w);
+  const list = sortRecs([...S.records.filter(r => acctOf(r) === w), ...S.transfers]);
+  const line = (t, v, sg) => `<div class="kv"><span>${t}</span><b class="num">${v ? sg : ''}${money(v)}</b></div>`;
+  return `<div class="sheet-h"><h2 class="sticker">${wob(WALLETS[w].name)}</h2><button class="x-btn" data-act="close" aria-label="關閉">✕</button></div>
+    <div class="card"><div class="w-big"><span>${WALLETS[w].emoji} 現在剩</span><b class="num ${x.bal < 0 ? 'neg' : ''}">${money(x.bal)}</b></div>
+      ${line(`💰 收入存進${WALLETS[w].name}`, x.inc, '+')}${line(`🔁 從${o.name}匯進來`, x.tin, '+')}${line(`🔁 匯到${o.name}`, x.tout, '−')}${line(`💸 用${WALLETS[w].name}付款`, x.exp, '−')}
+      <div class="pv-note">從開始記帳累計到現在，不會每個月歸零。${w === 'cash' ? '以前沒選付款方式的紀錄都算現金，點下面那筆就能改。' : ''}</div></div>
+    <button class="btn block" data-act="trnew" data-from="${w}" style="margin-bottom:14px">🔁 匯到${o.name}</button>
+    <div class="card"><div class="card-t">🧾 <span class="grow thick">最近進出</span></div>${list.length ? list.slice(0, 30).map(r => anyRow(r, true, w)).join('') : '<div class="empty">還沒有進出紀錄～</div>'}</div>`;
 }
 function fixedRow(f, ym) {
   const c = cat(f.type, f.catId), s = fixedStatus(f, ym), inc = f.type === 'income';
@@ -726,19 +768,19 @@ function renderCal() {
       g += `<button class="d ${ds === t ? 'today' : ''} ${ds === ui.selDay ? 'sel' : ''} ${ds > t ? 'future' : ''}" data-act="day" data-date="${ds}" ${bg ? `style="background:${bg}"` : ''}>${d}${v ? `<span class="v">${compact(v)}</span>` : ''}${dayInc[ds] ? '<span class="inc"></span>' : ''}</button>`;
     }
     h += `<div class="card"><div class="calg">${g}</div></div>`;
-    const dr = sortRecs(st.recs.filter(r => r.date === ui.selDay));
+    const dr = sortRecs([...st.recs, ...trsOf(ym)].filter(r => r.date === ui.selDay));
     const de = sum(dr.filter(r => r.type === 'expense')), di = sum(dr.filter(r => r.type === 'income'));
     h += `<div class="card"><div class="card-t">🗓️ <span class="grow thick">${dayLabel(ui.selDay)}</span><span class="small muted">支出 <b class="neg num">${money(de)}</b>${di ? `　收入 <b class="pos num">${money(di)}</b>` : ''}</span></div>`;
-    h += dr.length ? dr.map(r => recRow(r)).join('') : `<div class="empty">這天沒有紀錄～</div>`;
+    h += dr.length ? dr.map(r => anyRow(r)).join('') : `<div class="empty">這天沒有紀錄～</div>`;
     h += `<button class="add-line" data-act="add" data-date="${ui.selDay}">＋ 記在這一天</button></div>`;
   } else {
-    const all = sortRecs(st.recs);
+    const all = sortRecs([...st.recs, ...trsOf(ym)]);
     if (!all.length) h += `<div class="card"><div class="empty">${pig('hello', 70)}這個月還沒有紀錄喔～</div></div>`;
     else {
       const days = [...new Set(all.map(r => r.date))];
       h += `<div class="card" style="padding-top:6px">` + days.map(d => {
         const rs = all.filter(r => r.date === d), e = sum(rs.filter(r => r.type === 'expense'));
-        return `<div class="day-h"><b>${dayLabel(d)}</b><span>支出 ${money(e)}</span></div>` + rs.map(r => recRow(r)).join('');
+        return `<div class="day-h"><b>${dayLabel(d)}</b><span>支出 ${money(e)}</span></div>` + rs.map(r => anyRow(r)).join('');
       }).join('') + `</div>`;
     }
   }
@@ -914,6 +956,13 @@ function renderPlan() {
 /* ---------------- 記一筆 ---------------- */
 let E = null;
 function openEntry(o = {}) {
+  if (o.trId || o.type === 'transfer') {
+    const t = o.trId ? S.transfers.find(x => x.id === o.trId) : null;
+    if (o.trId && !t) { toast('找不到這筆匯款'); return; }
+    E = t ? { id: t.id, type: 'transfer', expr: String(t.amount), from: t.from, date: t.date, note: t.note || '', fresh: true }
+      : { type: 'transfer', expr: '', from: o.from || 'cash', date: o.date || todayStr(), note: '' };
+    openSheet('entry', entryHTML, 'entry'); updateAmount(); return;
+  }
   const r = o.id ? S.records.find(x => x.id === o.id) : null;
   if (o.id && !r) { toast('找不到這筆紀錄'); return; }
   const fx = o.fixedId ? S.fixed.find(x => x.id === o.fixedId) : null;
@@ -922,6 +971,7 @@ function openEntry(o = {}) {
     : fx ? { type, expr: String(fx.amount), catId: fx.catId, date: o.ym === curYm() ? todayStr() : dueDate(fx, o.ym), note: fx.name, fixedId: fx.id, fixYm: o.ym, fresh: true }
     : { type, expr: '', catId: S.meta.lastCat[type] || S.cats[type][0].id, date: o.date || todayStr(), note: '' };
   if (!S.cats[E.type].some(c => c.id === E.catId)) E.catId = S.cats[E.type][0].id;
+  E.acct = r ? acctOf(r) : S.meta.lastAcct[E.type];
   openSheet('entry', entryHTML, 'entry');
   updateAmount();
 }
@@ -933,26 +983,43 @@ function dateChip(d) {
   return p !== d.slice(0, 7) ? `${base}・${mLabel(p)}的帳` : base;
 }
 function noteChips() {
+  if (E.type === 'transfer') return '';
   const recent = [...new Set(sortRecs(S.records.filter(r => r.type === E.type && r.catId === E.catId && r.note)).map(r => r.note))].slice(0, 6);
   const all = [...new Set([...recent, ...(NOTE_HINTS[E.catId] || [])])].slice(0, 9);
   return all.map(n => `<button data-act="enote" data-n="${esc(n)}">${esc(n)}</button>`).join('');
 }
+// 付款方式／存到哪裡／匯款方向：按鈕上直接看得到錢包剩多少、記這筆後剩多少
+function payHTML(amt) {
+  const isTr = E.type === 'transfer', inc = E.type === 'income';
+  const box = (w, d, on, label) => {
+    const bal = walletStats(w, E.id).bal, after = bal + d * amt;
+    const txt = on && amt ? `${money(bal)} → <b class="num ${after < 0 ? 'neg' : ''}">${money(after)}</b>` : `剩 <b class="num">${money(bal)}</b>`;
+    return `<button class="pay-b ${w} ${on ? 'on' : ''}" data-act="${isTr ? 'trswap' : 'epay'}" data-w="${w}" aria-pressed="${on}"><span>${label}${WALLETS[w].emoji} ${WALLETS[w].name}</span><small>${txt}</small></button>`;
+  };
+  const src = isTr ? E.from : E.acct, left = walletStats(src, E.id).bal - amt;
+  const warn = !inc && amt && left < 0 ? `<div class="pay-warn">⚠️ ${WALLETS[src].name}不夠，還差 ${money(-left)}${src === 'line' ? '，要先匯錢進去喔' : '（收入可能還沒記）'}</div>` : '';
+  if (isTr) return `<div class="pay">${box(E.from, -1, true, '從 ')}<button class="pay-swap" data-act="trswap" aria-label="對調方向"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h15l-4-4M20 16H5l4 4"/></svg></button>${box(otherW(E.from), 1, true, '到 ')}</div>${warn}`;
+  return `<div class="pay-l">${inc ? '💰 這筆錢存到哪裡' : '💳 付款方式'}</div><div class="pay">${['cash', 'line'].map(w => box(w, inc ? 1 : -1, E.acct === w, '')).join('')}</div>${warn}`;
+}
+function updatePay() { const p = $('#e-pay'); if (p) p.innerHTML = payHTML(Math.max(0, evalExpr(E.expr))); }
 function entryHTML() {
-  const c = cat(E.type, E.catId);
+  const isTr = E.type === 'transfer', c = isTr ? { emoji: '🔁', color: '#7FD3C4' } : cat(E.type, E.catId);
   const keys = ['1', '2', '3', '⌫', '4', '5', '6', '+', '7', '8', '9', '-', 'C', '0', '00'];
-  return `<div class="sheet-h"><div class="seg inline" style="flex:1">
+  return `<div class="sheet-h">${isTr && E.id ? `<h2 class="sticker">${wob('編輯匯款')}</h2>` : `<div class="seg inline" style="flex:1">
       <button class="${E.type === 'expense' ? 'on' : ''}" data-act="etype" data-type="expense">💸 支出</button>
-      <button class="${E.type === 'income' ? 'on' : ''}" data-act="etype" data-type="income">💰 收入</button></div>
+      <button class="${E.type === 'income' ? 'on' : ''}" data-act="etype" data-type="income">💰 收入</button>
+      ${E.id ? '' : `<button class="${isTr ? 'on' : ''}" data-act="etype" data-type="transfer">🔁 匯款</button>`}</div>`}
       <button class="x-btn" data-act="close" aria-label="關閉">✕</button></div>
-    <div class="amount-box" id="e-amtbox"><span id="e-ico">${ico(c)}</span><div class="mid"><div class="expr" id="e-expr"></div><div class="amt num ${E.type === 'expense' ? 'exp' : 'inc'}" id="e-amt">$0</div></div></div>
+    <div class="amount-box" id="e-amtbox"><span id="e-ico">${ico(c)}</span><div class="mid"><div class="expr" id="e-expr"></div><div class="amt num ${{ expense: 'exp', income: 'inc' }[E.type] || ''}" id="e-amt">$0</div></div></div>
     <div class="bud-hint" id="e-bud"></div>
-    <div class="cat-grid" id="e-cats">${S.cats[E.type].map(x => `<button class="cat-b ${x.id === E.catId ? 'on' : ''}" data-act="ecat" data-id="${x.id}">${ico(x)}<span>${esc(x.name)}</span></button>`).join('')}
-      <button class="cat-b" data-act="catmgr" data-type="${E.type}"><span class="cat-ico" style="background:var(--pri-softer)">⚙️</span><span>編輯分類</span></button></div>
+    <div id="e-pay">${payHTML(0)}</div>
+    ${isTr ? '' : `<div class="cat-grid" id="e-cats">${S.cats[E.type].map(x => `<button class="cat-b ${x.id === E.catId ? 'on' : ''}" data-act="ecat" data-id="${x.id}">${ico(x)}<span>${esc(x.name)}</span></button>`).join('')}
+      <button class="cat-b" data-act="catmgr" data-type="${E.type}"><span class="cat-ico" style="background:var(--pri-softer)">⚙️</span><span>編輯分類</span></button></div>`}
     <div class="entry-row"><label class="date-chip">📅 <span id="e-date">${dateChip(E.date)}</span><input type="date" id="e-datein" value="${E.date}"></label>
       <input class="note-in" id="e-note" placeholder="📝 備註（可不填）" value="${esc(E.note)}" maxlength="40" enterkeyhint="done"></div>
     <div class="note-chips" id="e-chips">${noteChips()}</div>
-    <div class="keypad">${keys.map(k => `<button class="${'+-⌫C'.includes(k) ? 'op' : ''}" data-act="key" data-k="${k}">${{ '-': '−', '+': '＋' }[k] || k}</button>`).join('')}<button class="ok" data-act="esave">${E.id ? '儲存' : '完成'} ✓</button></div>
-    ${E.id ? `<button class="del-link" data-act="edel">🗑️ 刪除這筆紀錄</button>` : ''}`;
+    <div class="kp-dock"><div class="keypad">${keys.map(k => `<button class="${'+-⌫C'.includes(k) ? 'op' : ''}" data-act="key" data-k="${k}">${{ '-': '−', '+': '＋' }[k] || k}</button>`).join('')}<button class="ok" data-act="esave">${E.id ? '儲存' : '完成'} ✓</button></div>
+    ${E.id ? `<button class="del-link" data-act="edel">🗑️ 刪除這筆${isTr ? '匯款' : '紀錄'}</button>` : ''}</div>`;
 }
 // 記帳時即時比對：這個分類預計多少、已經花多少、記這筆之後剩多少／會不會超過
 function budHint(amt) {
@@ -981,7 +1048,7 @@ function updateAmount() {
   ex.textContent = /[+-]/.test(E.expr) ? E.expr.replace(/-/g, ' − ').replace(/\+/g, ' ＋ ')
     : fx ? `📌 ${fx.name}・預計 ${money(fx.amount)}，實際多少就打多少` : '';
   am.textContent = '$' + fmt(v);
-  budHint(v);
+  budHint(v); updatePay();
 }
 function keyPress(k) {
   // 帶入的金額（預計金額或修改舊紀錄）：第一個數字直接取代，不用先按 C
@@ -1000,29 +1067,44 @@ function saveEntry() {
   const box = $('#e-amtbox');
   if (amt <= 0) { box.animate([{ transform: 'translateX(0)' }, { transform: 'translateX(-8px)' }, { transform: 'translateX(8px)' }, { transform: 'translateX(0)' }], { duration: 280 }); toast('先輸入金額喔 🐱'); return; }
   E.note = $('#e-note').value.trim();
+  if (E.type === 'transfer') { saveTransfer(amt); return; }
   const ym = periodOf(E.date);
   const before = monthStats(ym);
   const c = cat(E.type, E.catId);
   if (E.id) {
     const r = S.records.find(x => x.id === E.id);
-    Object.assign(r, { type: E.type, amount: amt, catId: E.catId, date: E.date, note: E.note });
+    Object.assign(r, { type: E.type, amount: amt, catId: E.catId, date: E.date, note: E.note, acct: E.acct });
   } else {
-    const nr = addRecordRaw({ type: E.type, amount: amt, catId: E.catId, date: E.date, note: E.note, fixedId: E.fixedId });
+    const nr = addRecordRaw({ type: E.type, amount: amt, catId: E.catId, date: E.date, note: E.note, fixedId: E.fixedId, acct: E.acct });
     const fx = E.fixYm && S.fixed.find(f => f.id === E.fixedId);
     if (fx) (fx.paid = fx.paid || {})[E.fixYm] = nr.id;
   }
   S.meta.lastCat[E.type] = E.catId;
+  if (!E.id) S.meta.lastAcct[E.type] = E.acct;
   save();
   const wasEdit = !!E.id, type = E.type;
   closeLayer(sheets.entry && sheets.entry.ov);
   burst();
-  toast(`${c.emoji} ${wasEdit ? '修改好囉！' : (type === 'expense' ? '記好囉！' : '進帳囉～')} ${money(amt)}${ym !== curYm() ? `・算在${mLabel(ym)}的帳` : ''}`);
+  toast(`${c.emoji} ${wasEdit ? '修改好囉！' : (type === 'expense' ? '記好囉！' : '進帳囉～')} ${money(amt)}${ym !== curYm() ? `・算在${mLabel(ym)}的帳` : ''}<br>${WALLETS[E.acct].emoji} ${WALLETS[E.acct].name}剩 ${money(walletStats(E.acct).bal)}`, 2400);
   if (type === 'expense') budgetCheck(before, monthStats(ym), E.fixedId ? null : E.catId, ym);
   if (ui.tab === 'cal') ui.selDay = E.date;
   render();
 }
+function saveTransfer(amt) {
+  const o = { amount: Math.round(amt), from: E.from, date: E.date, note: E.note }, edit = !!E.id;
+  if (edit) Object.assign(S.transfers.find(x => x.id === E.id), o);
+  else S.transfers.push({ id: uid(), type: 'transfer', ...o, createdAt: Date.now() });
+  save();
+  closeLayer(sheets.entry && sheets.entry.ov);
+  burst();
+  toast(`🔁 ${edit ? '修改好囉！' : '匯好囉！'} ${money(amt)}<br>💵 現金剩 ${money(walletStats('cash').bal)}<br>💚 LINE錢包剩 ${money(walletStats('line').bal)}`, 2800);
+  if (ui.tab === 'cal') ui.selDay = E.date;
+  render();
+}
 function deleteEntry() {
-  confirmBox('刪除這筆紀錄？', '刪掉就找不回來囉', '刪除', () => {
+  const isTr = E.type === 'transfer';
+  confirmBox(`刪除這筆${isTr ? '匯款' : '紀錄'}？`, '刪掉就找不回來囉', '刪除', () => {
+    if (isTr) S.transfers = S.transfers.filter(t => t.id !== E.id); else
     S.records = S.records.filter(r => r.id !== E.id);
     save(); closeLayer(sheets.entry && sheets.entry.ov); toast('🗑️ 已刪除'); render();
   }, true);
@@ -1418,14 +1500,15 @@ async function openReportExport(ym) {
     RP = r; $('#rp-prev', ov).innerHTML = `<img src="${r.preview}" alt="${mLabel(ym)}結算報告預覽">`;
   } catch (e) { console.warn(e); if (ov.isConnected) $('#rp-prev', ov).innerHTML = `<div class="rp-wait">😵 報告畫不出來，可以改用 Excel 匯出</div>`; }
 }
+const trRows = list => list.slice().sort((a, b) => a.date.localeCompare(b.date)).map(t => [t.date, '匯款', '', t.amount, t.note, '', `${WALLETS[t.from].name} → ${WALLETS[otherW(t.from)].name}`]);
 function exportMonthCSV(ym) {
   const st = monthStats(ym), q = v => `"${String(v).replace(/"/g, '""')}"`;
   const fxName = id => (S.fixed.find(f => f.id === id) || {}).name || '';
   const rows = [[`${ymLabel(ym)}結算（${pRange(ym)}）`], ['實際收入', st.income], ['實際支出', st.expense], ['結餘', st.balance], ['預計支出', st.plannedExp], ['預計結餘', st.plannedBal], [],
     ['分類', '預計', '實際', '差額（預計−實際）']].concat(
     S.cats.expense.map(c => ({ c, plan: catPlan(st, c.id), act: catActual(st, c.id) })).filter(x => x.plan || x.act).map(x => [x.c.name, x.plan, x.act, x.plan - x.act]),
-    [['合計', st.plannedExp, st.expense, st.plannedExp - st.expense], [], ['日期', '類型', '分類', '金額', '備註', '固定項目']],
-    st.recs.slice().sort((a, b) => a.date.localeCompare(b.date) || a.createdAt - b.createdAt).map(r => [r.date, r.type === 'expense' ? '支出' : '收入', cat(r.type, r.catId).name, r.amount, r.note, r.fixedId ? fxName(r.fixedId) : '']));
+    [['合計', st.plannedExp, st.expense, st.plannedExp - st.expense], [], ['日期', '類型', '分類', '金額', '備註', '固定項目', '付款方式']],
+    st.recs.slice().sort((a, b) => a.date.localeCompare(b.date) || a.createdAt - b.createdAt).map(r => [r.date, r.type === 'expense' ? '支出' : '收入', cat(r.type, r.catId).name, r.amount, r.note, r.fixedId ? fxName(r.fixedId) : '', WALLETS[acctOf(r)].name]), trRows(trsOf(ym)));
   shareOrDownload(`你很記帳ㄟ-${ymLabel(ym)}結算.csv`, '﻿' + rows.map(r => r.map(q).join(',')).join('\r\n'), 'text/csv');
 }
 function reportExport(kind) {
@@ -1472,8 +1555,8 @@ function exportJSON() { shareOrDownload(`你很記帳ㄟ備份-${todayStr().repl
 function exportCSV() {
   const fxName = id => (S.fixed.find(f => f.id === id) || {}).name || '固定';
   const q = s => `"${String(s).replace(/"/g, '""')}"`;
-  const rows = [['日期', '類型', '分類', '金額', '備註', '固定項目']].concat(
-    S.records.slice().sort((a, b) => a.date.localeCompare(b.date)).map(r => [r.date, r.type === 'expense' ? '支出' : '收入', cat(r.type, r.catId).name, r.amount, r.note, r.fixedId ? fxName(r.fixedId) : '']));
+  const rows = [['日期', '類型', '分類', '金額', '備註', '固定項目', '付款方式']].concat(
+    S.records.slice().sort((a, b) => a.date.localeCompare(b.date)).map(r => [r.date, r.type === 'expense' ? '支出' : '收入', cat(r.type, r.catId).name, r.amount, r.note, r.fixedId ? fxName(r.fixedId) : '', WALLETS[acctOf(r)].name]), trRows(S.transfers));
   shareOrDownload(`你很記帳ㄟ-${todayStr().replace(/-/g, '')}.csv`, '\uFEFF' + rows.map(r => r.map(q).join(',')).join('\r\n'), 'text/csv');
 }
 function importJSON(file) {
@@ -1499,6 +1582,7 @@ function render(anim) {
   const v = $('#view');
   v.innerHTML = ({ home: renderHome, cal: renderCal, stats: renderStats, plan: renderPlan }[ui.tab])();
   $$('.tab').forEach(t => t.classList.toggle('on', t.dataset.tab === ui.tab));
+  refreshSheet('wallet');
   if (anim) { v.style.animation = 'none'; void v.offsetWidth; v.style.animation = ''; }
 }
 function go(tab) { ui.tab = tab; window.scrollTo(0, 0); render(true); }
@@ -1523,12 +1607,17 @@ const A = {
   settings: () => { if (sheets.notices) closeLayer(sheets.notices.ov); openSettings(); },
   close: () => closeLayer(),
   // 記一筆
-  etype: el => { if (E.type === el.dataset.type) return; E.note = $('#e-note').value; E.type = el.dataset.type; if (!E.id) { delete E.fixedId; delete E.fixYm; } E.catId = S.meta.lastCat[E.type] || S.cats[E.type][0].id; if (!S.cats[E.type].some(c => c.id === E.catId)) E.catId = S.cats[E.type][0].id; refreshSheet('entry'); updateAmount(); },
+  etype: el => { if (E.type === el.dataset.type) return; E.note = $('#e-note').value; E.type = el.dataset.type; if (!E.id) { delete E.fixedId; delete E.fixYm; } if (E.type === 'transfer') { E.from = E.from || 'cash'; refreshSheet('entry'); updateAmount(); return; } E.acct = E.id ? E.acct : S.meta.lastAcct[E.type]; E.catId = S.meta.lastCat[E.type] || S.cats[E.type][0].id; if (!S.cats[E.type].some(c => c.id === E.catId)) E.catId = S.cats[E.type][0].id; refreshSheet('entry'); updateAmount(); },
   ecat: el => {
     E.catId = el.dataset.id;
     $$('#e-cats .cat-b').forEach(b => b.classList.toggle('on', b.dataset.id === E.catId));
     $('#e-ico').innerHTML = ico(cat(E.type, E.catId)); $('#e-chips').innerHTML = noteChips(); budHint(evalExpr(E.expr));
   },
+  epay: el => { E.acct = el.dataset.w; updatePay(); },
+  trswap: () => { E.from = otherW(E.from); updatePay(); },
+  trnew: el => openEntry({ type: 'transfer', from: el.dataset.from }),
+  tredit: el => openEntry({ trId: el.dataset.id }),
+  wallet: el => { WV = el.dataset.w; openSheet('wallet', walletHTML); },
   key: el => keyPress(el.dataset.k),
   enote: el => { const n = $('#e-note'); n.value = el.dataset.n; },
   esave: saveEntry,

@@ -467,7 +467,7 @@ b { font-weight: normal; }
 .rank .legend-row { padding: 6px 0; }
 
 /* toast */
-.toast {
+.toast { width: max-content;
   position: fixed; left: 50%; top: calc(var(--safe-t) + 14px); transform: translate(-50%, calc(-100% - 60px)); z-index: 100;
   background: #fff; color: var(--text); border-radius: 18px; padding: 11px 18px; font-size: 15px; box-shadow: 0 10px 30px rgba(0,0,0,.16);
   transition: transform .35s cubic-bezier(.2,.9,.3,1.2); max-width: 88vw; display: flex; align-items: center; gap: 8px;
@@ -551,3 +551,31 @@ b { font-weight: normal; }
 .pv-note { font-size: 12px; color: var(--muted); margin-top: 2px; line-height: 1.5; }
 .card.flash { animation: cardFlash 1.2s ease-out; }
 @keyframes cardFlash { 0%, 30% { box-shadow: 0 0 0 4px var(--pri); } 100% { box-shadow: 0 0 0 0 transparent; } }
+
+/* ---------- 錢包（現金／LINE錢包） ---------- */
+.wallets { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.wallet { text-align: left; border-radius: 18px; padding: 12px 14px; background: var(--pri-softer); transition: transform .12s; min-width: 0; }
+.wallet.line { background: var(--green-soft); }
+.wallet:active { transform: scale(.97); }
+.wallet span { display: block; font-size: 14px; white-space: nowrap; }
+.wallet b { display: block; font-size: 22px; margin: 4px 0 2px; white-space: nowrap; }
+.wallet small { font-size: 11.5px; color: var(--muted); }
+.w-big { display: flex; justify-content: space-between; align-items: baseline; padding-bottom: 8px; margin-bottom: 6px; border-bottom: 1.5px dashed var(--line); }
+.w-big b { font-size: 26px; }
+.rec .amt.tr { color: var(--muted); }
+.pay-l { font-size: 12.5px; color: var(--muted); margin: 0 0 5px 4px; }
+.pay { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; }
+.pay-b { flex: 1; min-width: 0; text-align: left; background: var(--card); border: 2.5px solid var(--line); border-radius: 16px; padding: 7px 11px; transition: transform .12s; }
+.pay-b:active { transform: scale(.97); }
+.pay-b.on { border-color: var(--pri); background: var(--pri-softer); }
+.pay-b.line.on { border-color: var(--green); background: var(--green-soft); }
+.pay-b span { display: block; font-size: 14.5px; white-space: nowrap; }
+.pay-b small { display: block; font-size: 12px; color: var(--muted); margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pay-b small b { color: var(--text); }
+.pay-b small b.neg { color: var(--red); }
+.pay-swap { flex: none; width: 34px; height: 34px; border-radius: 50%; background: var(--pri); color: #fff; display: grid; place-items: center; }
+.pay-warn { margin: -2px 0 10px; background: var(--red-soft); color: #C93556; border-radius: 12px; padding: 7px 12px; font-size: 13px; line-height: 1.45; }
+/* 數字鍵盤固定在視窗最下面，上面的分類、備註可以捲動 */
+.sheet.entry { padding-bottom: 0; }
+.kp-dock { position: sticky; bottom: 0; z-index: 2; margin: 0 -16px; padding: 10px 16px calc(var(--safe-b) + 14px); background: var(--bg); box-shadow: 0 -8px 14px -8px rgba(120, 60, 90, .16); }
+.kp-dock .del-link { margin-top: 8px; }
